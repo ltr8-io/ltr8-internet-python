@@ -145,7 +145,7 @@ FAMILIES = {
     "mailbox-options.json": 304,
     "mailbox.json": 160,
     "module-tables.json": 53,
-    "octets.json": 1491,
+    "octets.json": 1493,
     "punycode.json": 188,
     "reference-options.json": 163,
     "reference-structure.json": 216,
@@ -160,10 +160,10 @@ FAMILIES = {
     "uri-template.json": 550,
     "uritemplate-test.json": 145,
 }
-TOTAL = 8_660
+TOTAL = 8_662
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
-    "octets": 1_539,
+    "octets": 1_541,
     "lone_surrogates": 116,
     "PREFIX_OF_COMPOSITE": 20,
     "TOO_LONG": 8,
@@ -174,7 +174,7 @@ CAPABILITIES = {
 # states, so it asks the cases of ``TOO_LONG``, ``PREFIX_OF_COMPOSITE``, ``NOT_UNICODE`` and a
 # network of the other family.
 DECLARED: frozenset[str] = frozenset({"octets"})
-SKIPPED = {"octets": 1_539}
+SKIPPED = {"octets": 1_541}
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
 # them, and refuses each.
 BELOW_ZERO = {
@@ -195,7 +195,7 @@ BELOW_ZERO = {
     "uri-template-options.refused.1",
 }
 FORMATS_OF_THE_SUITE = {
-    "host-name": 1_200,
+    "host-name": 1_202,
     "iri-reference": 963,
     "mailbox": 974,
     "uri-template": 954,
@@ -969,7 +969,7 @@ def test_asks_every_case_there_is() -> None:
     # The cases that mark a capability the port lacks are skipped, and no others.
     assert report.skipped == Counter(SKIPPED)
     skipped = sum(1 for case in cases if case.capabilities & DECLARED)
-    assert skipped == 1_539
+    assert skipped == 1_541
     assert report.run == TOTAL - skipped == 7_121
     assert report.passed == report.run
     assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)

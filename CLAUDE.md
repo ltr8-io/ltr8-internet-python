@@ -42,7 +42,7 @@ the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets` alone, and 1,539 cases are skipped;
+  port lacks. This port lacks `octets` alone, and 1,541 cases are skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -161,8 +161,8 @@ allow-direct-references` goes with it.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 8,660 at the pin, of which 7,121 are run and
-  1,539 skipped, all of `octets`. The count of each file is asserted
+- **Every case of the suite is asked, and passes**: 8,662 at the pin, of which 7,121 are run and
+  1,541 skipped, all of `octets`. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
   is asked of the plain read, a parser made with its options or with none, the read that answers
   None, the one that answers whether, a range of a larger text, the judgement of the value by the
