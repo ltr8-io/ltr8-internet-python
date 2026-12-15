@@ -225,6 +225,7 @@ passes the suite on each of these, whose cases are the same from Unicode 6.0 to 
 
 ```
 python -m pip install --group dev    # pip 25.1 or later
+python -m pip install -e .           # the one dependency, which mypy and the tests import
 ruff check
 ruff format --check
 mypy

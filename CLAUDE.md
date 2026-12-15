@@ -69,6 +69,7 @@ port's own reading.
 ```bash
 python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
 python -m pip install --group dev
+python -m pip install -e .          # the one dependency, which mypy and the tests import
 ruff check
 ruff format --check
 mypy                                 # --strict, over src and tests
@@ -85,7 +86,7 @@ newest released line, 3.15, on `ubuntu-26.04`. The names of the two jobs, `Pytho
 `Python 3.15`, are what `main`'s protection asks for. The whole suite is also run by hand on 3.13
 and 3.14, whose Unicode is 15.1 and 16.0.
 
-- The tests run against `src/`, with nothing installed but the dependency.
+- The tests run against `src/`, and the editable install brings the dependency.
 - `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-internet` where that
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
   another commit, fails the tests and is never skipped.
