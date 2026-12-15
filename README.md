@@ -212,7 +212,7 @@ allocates under 4 KiB.
 ## Conformance
 
 The tests read the hub's conformance suite, at the commit `SUITE_PIN` names, and fail where it is
-not fetched. It holds 8,597 cases in 40 files. The library answers 7,086 and skips 1,511: the cases
+not fetched. It holds 8,655 cases in 40 files. The library answers 7,116 and skips 1,539: the cases
 of `octets`, which are texts as octets, and a `str` library has no read of those. It holds a lone
 surrogate, a prefix of a list, a text too long to write, an expansion of a lone surrogate and a
 network of the other family, so it runs those, and the 15 cases of an option below 0, which Python's

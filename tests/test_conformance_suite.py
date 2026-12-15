@@ -132,23 +132,23 @@ FAMILIES = {
     "cidr.json": 159,
     "eui-written.json": 14,
     "eui.json": 225,
-    "host-name-idna.json": 517,
+    "host-name-idna.json": 524,
     "host-name-ldh.json": 160,
     "host-patterns.json": 521,
     "host-port-options.json": 186,
     "host-port.json": 188,
-    "host.json": 115,
+    "host.json": 117,
     "ipv4.json": 208,
     "ipv6-written.json": 98,
-    "ipv6.json": 216,
+    "ipv6.json": 223,
     "iri-characters.json": 410,
-    "mailbox-options.json": 292,
+    "mailbox-options.json": 304,
     "mailbox.json": 160,
     "module-tables.json": 53,
-    "octets.json": 1463,
+    "octets.json": 1491,
     "punycode.json": 183,
     "reference-options.json": 163,
-    "reference-structure.json": 214,
+    "reference-structure.json": 216,
     "rfc3492.json": 44,
     "rfc3986.json": 140,
     "rfc3987.json": 32,
@@ -160,10 +160,10 @@ FAMILIES = {
     "uri-template.json": 550,
     "uritemplate-test.json": 145,
 }
-TOTAL = 8_597
+TOTAL = 8_655
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
-    "octets": 1_511,
+    "octets": 1_539,
     "lone_surrogates": 114,
     "PREFIX_OF_COMPOSITE": 20,
     "TOO_LONG": 8,
@@ -174,7 +174,7 @@ CAPABILITIES = {
 # states, so it asks the cases of ``TOO_LONG``, ``PREFIX_OF_COMPOSITE``, ``NOT_UNICODE`` and a
 # network of the other family.
 DECLARED: frozenset[str] = frozenset({"octets"})
-SKIPPED = {"octets": 1_511}
+SKIPPED = {"octets": 1_539}
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
 # them, and refuses each.
 BELOW_ZERO = {
@@ -195,16 +195,16 @@ BELOW_ZERO = {
     "uri-template-options.refused.1",
 }
 FORMATS_OF_THE_SUITE = {
-    "host-name": 1_179,
-    "iri-reference": 962,
-    "mailbox": 962,
+    "host-name": 1_200,
+    "iri-reference": 963,
+    "mailbox": 974,
     "uri-template": 954,
-    "uri-reference": 891,
+    "uri-reference": 892,
     "uri-template-expansion": 667,
     "host-port": 536,
-    "ipv6": 507,
+    "ipv6": 514,
     "ipv4": 412,
-    "host": 270,
+    "host": 286,
     "eui48": 257,
     "eui64": 214,
     "cidr4": 204,
@@ -219,7 +219,7 @@ ACCEPTED = {
     "ipv6": 139,
     "eui48": 17,
     "eui64": 12,
-    "host-name": 280,
+    "host-name": 282,
     "host": 72,
     "cidr4-network": 42,
     "cidr4": 64,
@@ -969,8 +969,8 @@ def test_asks_every_case_there_is() -> None:
     # The cases that mark a capability the port lacks are skipped, and no others.
     assert report.skipped == Counter(SKIPPED)
     skipped = sum(1 for case in cases if case.capabilities & DECLARED)
-    assert skipped == 1_511
-    assert report.run == TOTAL - skipped == 7_086
+    assert skipped == 1_539
+    assert report.run == TOTAL - skipped == 7_116
     assert report.passed == report.run
     assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)
     # The 15 cases of an option below 0 are run, and each is refused, as cases and not skips.
