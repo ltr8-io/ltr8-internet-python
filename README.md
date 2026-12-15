@@ -98,7 +98,7 @@ private.
 | A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`), `parse_uri`, `parse_iri`, their `try_parse_` and `is_` forms, `UriParser`, `IriParser` |
 | A URI Template | `UriTemplate` (`level`, `variables`, `expand`), `UriTemplateParser` |
 | A mailbox | `Mailbox` (`local_part`, `domain`), `MailboxParser` |
-| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes |
+| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
 | A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; `UriTemplateExpansionError` |
 
 The hub's `docs/surface.md` gives each name in each language.
