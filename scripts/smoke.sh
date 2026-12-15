@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the wheel built into dist/ into a fresh virtual environment and imports it from outside
 # the source tree. The tests run against src/, so nothing else finds a module, the type marker or a
-# licence file the wheel leaves out. The one dependency, ltr8-unicode-identifier, is named by a
-# reference to a commit until a release names a version, so the install reads GitHub.
+# licence file the wheel leaves out. The dependencies are of the family: ltr8-unicode-units, from
+# PyPI, and ltr8-unicode-identifier, named by a reference to a commit until a release names a
+# version, so the install reads GitHub.
 #
 # Build first (python -m build). PYTHON names the interpreter the environment is made with.
 set -euo pipefail
@@ -26,14 +27,14 @@ packages() {
   "$VENV_PYTHON" -m pip list --format=freeze --disable-pip-version-check
 }
 
-echo "==> one dependency, of the family"
+echo "==> the dependencies are of the family"
 before="$(packages)"
 "$VENV_PYTHON" -m pip install --quiet --disable-pip-version-check "${wheels[0]}"
 added="$(comm -13 <(printf '%s\n' "$before" | sort) <(packages | sort))"
 names="$(printf '%s\n' "$added" | sed -E 's/(==| @ ).*/\1/' | sort)"
-if [ "$names" != "$(printf '%s\n' 'ltr8-internet==' 'ltr8-unicode-identifier @ ' | sort)" ] \
-  && [ "$names" != "$(printf '%s\n' 'ltr8-internet==' 'ltr8-unicode-identifier==' | sort)" ]; then
-  echo "smoke: the wheel installed more than itself and the family's one dependency" >&2
+if [ "$names" != "$(printf '%s\n' 'ltr8-internet==' 'ltr8-unicode-identifier @ ' 'ltr8-unicode-units==' | sort)" ] \
+  && [ "$names" != "$(printf '%s\n' 'ltr8-internet==' 'ltr8-unicode-identifier==' 'ltr8-unicode-units==' | sort)" ]; then
+  echo "smoke: the wheel installed more than itself and the family's two dependencies" >&2
   printf '%s\n' "$added" >&2
   exit 1
 fi

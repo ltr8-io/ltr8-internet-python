@@ -27,9 +27,11 @@ classifiers = [
   # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
   "Private :: Do Not Upload",
 ]
-# By a reference to a commit until the first release of ltr8-unicode-identifier names a version,
-# which replaces it before this library's own is released.
+# ltr8-unicode-units is released, and is named by its version. ltr8-unicode-identifier is by a
+# reference to a commit until its first release names a version, which replaces it before this
+# library's own is released.
 dependencies = [
+  "ltr8-unicode-units>=1.0,<2",
   "ltr8-unicode-identifier @ git+https://github.com/ltr8-io/ltr8-unicode-identifier-python@82e35a9ece6f621ed24979afdd51ff2bc1e79ad2",
 ]
 

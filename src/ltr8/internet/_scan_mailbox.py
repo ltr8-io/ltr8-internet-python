@@ -8,6 +8,8 @@ The scan of a mailbox, and of a host and port, over a plain ``str``. A mailbox i
 import re
 from dataclasses import dataclass
 
+from ltr8.unicode_units import is_longer_than_utf8
+
 from ._errors import Fail
 from ._scan_address import DIGITS
 from ._scan_name import Name, scan_host, scan_host_name
@@ -96,10 +98,8 @@ def scan_mailbox(s: str, *, dot_atom_domain: bool, internationalized: bool) -> A
 
 
 def _too_long_local_part(s: str, at: int) -> bool:
-    if at > _LONGEST_LOCAL_PART:
-        # Each code point is an octet at least.
-        return True
-    return len(s[:at].encode("utf-8")) > _LONGEST_LOCAL_PART
+    # RFC 5321 section 4.5.3.1.1 states the 64 in octets, so they stay octets.
+    return is_longer_than_utf8(s, _LONGEST_LOCAL_PART, 0, at)
 
 
 @dataclass(frozen=True, slots=True)

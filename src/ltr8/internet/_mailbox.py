@@ -58,7 +58,7 @@ class Mailbox(Frozen):
     @classmethod
     def parse(cls, text: str, /, pos: int = 0, endpos: int = WHOLE) -> "Mailbox":
         """
-        Reads an SMTP mailbox: a local part of at most 64 octets, ``@``, and a host name.
+        Reads an SMTP mailbox: a local part of at most 64 octets of UTF-8, ``@``, and a host name.
 
         Raises:
             MailboxSyntaxError: if the text is no mailbox.
@@ -108,9 +108,9 @@ class MailboxParser(Parser[Mailbox]):
     between threads.
 
     ``allow_dot_atom_domain`` reads the domain as any ``dot-atom-text``, and the whole text as one,
-    of 1,024 octets at most by default and 8,192 at the most. ``allow_internationalized`` admits a
-    character beyond ASCII (RFC 6531). ``min_length`` and ``max_length`` are of the octets of the
-    text's UTF-8, and are options of ``allow_dot_atom_domain`` alone.
+    of 1,024 code points at most by default and 8,192 at the most. ``allow_internationalized``
+    admits a character beyond ASCII (RFC 6531). ``min_length`` and ``max_length`` are of the code
+    points of the text, and are options of ``allow_dot_atom_domain`` alone.
 
     Raises:
         TypeError: if an option is of the wrong type.
@@ -159,12 +159,12 @@ class MailboxParser(Parser[Mailbox]):
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of the text, 0 where none is set."""
+        """The fewest code points of the text, 0 where none is set."""
         return self._least
 
     @property
     def max_length(self) -> int:
-        """The most octets of the text, 1,024 where none is set."""
+        """The most code points of the text, 1,024 where none is set."""
         return self._most
 
     def parse(self, text: str, /, pos: int = 0, endpos: int = WHOLE) -> Mailbox:

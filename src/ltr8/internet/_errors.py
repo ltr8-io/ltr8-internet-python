@@ -376,7 +376,7 @@ _HOST: Mapping[str, str] = _table(
 )
 _PUNYCODE: Mapping[str, str] = _table(
     {
-        "TOO_LONG": "the Punycode is longer than 256 octets",
+        "TOO_LONG": "the Punycode is longer than 256 code points",
         "NOT_BASIC": "the character at index {0} is beyond ASCII before the last hyphen",
         "DIGIT": "the character at index {0} is no digit of base 36",
         "TRUNCATED": "the text ends at index {0}, inside an integer",
@@ -453,8 +453,8 @@ _CONSTRAINTS: Mapping[str, str] = _table(
         "WITHIN": "the value is inside none of the networks of within",
         "EXCLUDING": "the value is inside a network of excluding",
         "ALLOW_IDN": "the name holds an A-label or a U-label, which allow_idn refuses",
-        "MIN_LENGTH": "the text is of fewer octets of UTF-8 than min_length",
-        "MAX_LENGTH": "the text is of more octets of UTF-8 than max_length",
+        "MIN_LENGTH": "the text is shorter than min_length, {0} code points",
+        "MAX_LENGTH": "the text is longer than max_length, {0} code points",
         "ALLOW_RELATIVE": "the reference has no scheme, which allow_relative refuses",
         "SCHEMES": "the scheme is none of the schemes",
         "ALLOW_FRAGMENT": "the reference has a fragment, which allow_fragment refuses",
@@ -485,9 +485,15 @@ def message_of(kind: type, reason: str, index: int | None) -> str:
     return _MESSAGES[kind][reason].format(index)
 
 
-def constraint_of[E: InternetConstraintError](kind: type[E], name: Constraint) -> E:
-    """The refusal of a text or a value by an option or a rule, raised where it is made."""
-    return kind(_CONSTRAINTS[name], name)
+def constraint_of[E: InternetConstraintError](
+    kind: type[E], name: Constraint, limit: int | None = None
+) -> E:
+    """
+    The refusal of a text or a value by an option or a rule, raised where it is made. A length's
+    message states the limit that was broken, the caller's own or the default, and no attribute
+    holds it.
+    """
+    return kind(_CONSTRAINTS[name].format(limit), name)
 
 
 def expansion_of(reason: ExpansionReason, index: int) -> UriTemplateExpansionError:
