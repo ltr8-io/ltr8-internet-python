@@ -262,13 +262,14 @@ def encode_punycode(text: str, /) -> str:
 
     Raises:
         TypeError: if the argument is no ``str``.
-        ValueError: if the text holds a lone surrogate or is of more than 256 code points.
+        ValueError: if the text holds a lone surrogate, or is of more than 256 code points, or is
+            of fewer and its Punycode is of more than 256.
     """
     if not isinstance(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     plain = str.__getitem__(text, slice(None))
     if len(plain) > LONGEST:
-        raise ValueError("the text is too long to be written as Punycode")
+        raise ValueError("the text is longer than 256 code points")
     if any(0xD800 <= ord(c) <= 0xDFFF for c in plain):
         raise ValueError("the text holds a lone surrogate")
     written = encode(plain)
