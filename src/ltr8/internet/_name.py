@@ -235,10 +235,10 @@ def host_text(host: Host, /) -> str:
 
 def decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str:
     """
-    Decodes RFC 3492 Punycode, of 256 octets at most, as the section 6.2 procedure does.
+    Decodes RFC 3492 Punycode, of 256 code points at most, as the section 6.2 procedure does.
 
     Raises:
-        PunycodeSyntaxError: if the text is no Punycode, or is longer than 256 octets.
+        PunycodeSyntaxError: if the text is no Punycode, or is longer than 256 code points.
         TypeError: if the text is not a ``str`` or a position is no ``int``.
     """
     start, end = span(text, pos, endpos)
@@ -258,11 +258,11 @@ def try_decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str 
 
 def encode_punycode(text: str, /) -> str:
     """
-    Encodes a text as RFC 3492 Punycode, of 256 octets at most.
+    Encodes a text as RFC 3492 Punycode, of 256 code points at most.
 
     Raises:
         TypeError: if the argument is no ``str``.
-        ValueError: if the text holds a lone surrogate or its Punycode is longer than 256 octets.
+        ValueError: if the text holds a lone surrogate or is of more than 256 code points.
     """
     if not isinstance(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
@@ -273,7 +273,7 @@ def encode_punycode(text: str, /) -> str:
         raise ValueError("the text holds a lone surrogate")
     written = encode(plain)
     if written is None or len(written) > LONGEST:
-        raise ValueError("the Punycode is longer than 256 octets")
+        raise ValueError("the Punycode is longer than 256 code points")
     return written
 
 

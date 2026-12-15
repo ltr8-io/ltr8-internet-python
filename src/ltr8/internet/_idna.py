@@ -150,7 +150,7 @@ def _context_holds(label: str, at: int, facts: _Facts) -> bool:
         return not facts.extended(label)
     if 0x06F0 <= code <= 0x06F9:
         return not facts.arabic_indic(label)
-    raise AssertionError(f"no contextual rule for U+{code:04X}")
+    raise AssertionError("a character that needs a contextual rule has none")
 
 
 def character_violation(label: str) -> int | None:

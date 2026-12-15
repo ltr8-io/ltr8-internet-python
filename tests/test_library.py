@@ -237,9 +237,10 @@ def test_the_only_imports_are_the_standard_library_and_the_family() -> None:
             else:
                 continue
             assert roots <= allowed, (path.name, roots)
-    # The one dependency that the project names is the family's.
+    # The two dependencies that the project names are the family's.
     declared = (SRC.parent.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
     assert declared.count("ltr8-unicode-identifier @ git+https://github.com/ltr8-io/") == 1
+    assert declared.count('"ltr8-unicode-units>=1.0,<2"') == 1
     assert "dependencies = [" in declared
 
 
@@ -581,6 +582,16 @@ def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
         (library.decode_punycode, f"{marker}-a"),
         (UriParser(max_length=5).parse, f"http://{marker}"),
         (UriParser(schemes=["ftp"]).parse, f"http://{marker}"),
+        (IriParser(min_length=50).parse, f"http://{marker}"),
+        (IriParser(max_length=5).parse, f"http://{marker}"),
+        (UriTemplateParser(max_length=3).parse, f"{{a{marker}}}"),
+        (UriTemplateParser(min_length=50).parse, f"{{a{marker}}}"),
+        (MailboxParser(allow_internationalized=True).parse, f"{marker * 40}@example.com"),
+        (MailboxParser(allow_dot_atom_domain=True, max_length=5).parse, f"{marker}@b"),
+        (MailboxParser(allow_dot_atom_domain=True, min_length=50).parse, f"{marker}@b"),
+        (HostNameParser(allow_idn=False).parse, f"{marker}.example"),
+        (library.decode_punycode, marker * 100),
+        (library.decode_punycode, f"a{marker}"),
     ]
     for read, text in texts:
         with pytest.raises(InternetError) as raised:
@@ -592,6 +603,11 @@ def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
         assert error.__context__ is None
         assert error.__cause__ is None or isinstance(error.__cause__, InternetSyntaxError)
         assert isinstance(error, ValueError)
+    for written in (marker * 100, marker + "\ud800"):
+        with pytest.raises(ValueError, match=r"too long|lone surrogate") as writing:
+            library.encode_punycode(written)
+        assert not any(character in str(writing.value) for character in marker)
+        assert writing.value.__context__ is None
     with pytest.raises(UriTemplateExpansionError) as expansion:
         UriTemplate.parse("{v:1}").expand({"v": [marker]})
     assert marker not in f"{expansion.value!s}{expansion.value!r}"
@@ -634,35 +650,139 @@ def test_the_errors_are_the_documented_classes() -> None:
     assert short.value.constraint == "MIN_LENGTH"
 
 
-# The limits, in octets of UTF-8.
+# The limits, in code points, and the standards' own, in octets.
+
+# One character of each width in UTF-8, and a lone surrogate, which counts one as any does.
+WIDTHS = ["a", "\u00e9", "\u0800", "\U00020000"]
 
 
-def test_a_length_is_of_octets_and_is_judged_before_the_text_is_read() -> None:
-    wide = "\u00e9" * 4096  # 8,192 octets
+@pytest.mark.parametrize("character", WIDTHS)
+def test_a_default_length_is_of_code_points_at_one_under_and_one_over(character: str) -> None:
     assert parse_uri.__name__ == "parse_uri"
-    assert library.parse_iri(wide).path == wide
-    for text in (wide + "a", "\u00e9" * 4097, wide + "\x00", "\x00" + wide + "a"):
-        with pytest.raises(library.IriConstraintError) as raised:
-            library.parse_iri(text)
-        assert raised.value.constraint == "MAX_LENGTH"
-    assert IriParser(max_length=65536).parse("\u00e9" * 32768).path == "\u00e9" * 32768
+    for count, kept in ((8191, True), (8192, True), (8193, False)):
+        text = character * count
+        for read in (library.parse_iri, library.parse_uri):
+            if kept and (read is library.parse_iri or character == "a"):
+                assert read(text).path == text
+            elif kept:
+                with pytest.raises(library.IriSyntaxError) as syntax:
+                    read(text)
+                assert syntax.value.reason == "NON_ASCII"
+            else:
+                with pytest.raises(library.IriConstraintError) as raised:
+                    read(text)
+                assert raised.value.constraint == "MAX_LENGTH"
+                assert str(raised.value) == "the text is longer than max_length, 8192 code points"
+    # A range counts its own code points, and a character is one of them whatever its octets.
+    padded = "\u0800" + character * 8192 + "\U00020000"
+    assert library.parse_iri(padded, 1, 8193).path == character * 8192
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=65536).parse("\u00e9" * 32769)
-    # A lone surrogate counts three, and a pair four.
-    assert IriParser(max_length=3, min_length=3).try_parse("\ud800") is None
+        library.parse_iri(padded, 1, 8194)
+    assert UriTemplate.parse(character * 8192) is not None
+    with pytest.raises(library.UriTemplateConstraintError):
+        UriTemplate.parse(character * 8193)
+    # The upper bounds are of code points as well.
+    assert IriParser(max_length=65536).parse(character * 65536).path == character * 65536
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=2).parse("\ud800")
+        IriParser(max_length=65536).parse(character * 65537)
+    with pytest.raises(library.UriTemplateConstraintError):
+        UriTemplateParser(max_length=65536).parse(character * 65537)
+
+
+@pytest.mark.parametrize("character", WIDTHS)
+def test_a_minimum_and_a_maximum_are_of_code_points_at_one_under_and_one_over(
+    character: str,
+) -> None:
+    for parser in (
+        IriParser(min_length=4, max_length=4),
+        UriTemplateParser(min_length=4, max_length=4),
+    ):
+        assert parser.is_valid(character * 4)
+        assert not parser.is_valid(character * 3)
+        assert not parser.is_valid(character * 5)
+        too_few = pytest.raises(InternetConstraintError)
+        with too_few as short:
+            parser.parse(character * 3)
+        assert short.value.constraint == "MIN_LENGTH"
+        assert str(short.value) == "the text is shorter than min_length, 4 code points"
+        with pytest.raises(InternetConstraintError) as long:
+            parser.parse(character * 5)
+        assert long.value.constraint == "MAX_LENGTH"
+        assert str(long.value) == "the text is longer than max_length, 4 code points"
+    atoms = MailboxParser(allow_dot_atom_domain=True, allow_internationalized=True)
+    boxes = MailboxParser(
+        allow_dot_atom_domain=True, allow_internationalized=True, min_length=6, max_length=6
+    )
+    assert atoms.is_valid(character * 4 + "@a")
+    assert boxes.is_valid(character * 4 + "@a")
+    assert not boxes.is_valid(character * 3 + "@a")
+    assert not boxes.is_valid(character * 5 + "@a")
+
+
+def test_a_lone_surrogate_and_a_pair_are_one_code_point_each() -> None:
+    assert IriParser(max_length=1, min_length=1).is_valid("\ud800") is False  # a surrogate: no IRI
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=3).parse("\U0001f600")
+        IriParser(max_length=0).parse("\ud800")
+    with pytest.raises(library.IriConstraintError):
+        IriParser(min_length=2).parse("\ud800")
+    with pytest.raises(library.IriConstraintError):
+        IriParser(max_length=0).parse("\U0001f600")
+    assert IriParser(max_length=1, min_length=1).try_parse("\ud800") is None
+    pair = "\ud83d\ude00"  # two code points in Python, a lone high and a lone low
+    with pytest.raises(library.IriConstraintError):
+        IriParser(max_length=1).parse(pair)
+    assert IriParser(max_length=2).try_parse(pair) is None  # judged, and refused for the character
     assert UriTemplateParser(max_length=0).parse("") == UriTemplate.parse("")
     with pytest.raises(library.UriTemplateConstraintError):
         UriTemplateParser(max_length=0).parse("a")
     assert MailboxParser(allow_dot_atom_domain=True, max_length=3).parse("a@b").domain == "b"
-    big = "a" * 65 + "@example.com"
-    with pytest.raises(library.MailboxSyntaxError) as raised2:
-        Mailbox.parse(big)
-    assert (raised2.value.reason, raised2.value.index) == ("LOCAL_PART_TOO_LONG", None)
+
+
+@pytest.mark.parametrize("character", WIDTHS)
+def test_a_local_part_is_of_64_octets_whatever_its_characters_are(character: str) -> None:
+    width = len(character.encode("utf-8"))
+    whole = 64 // width
+    kept = character * whole + "a" * (64 - whole * width)
+    assert len(kept.encode("utf-8")) == 64
+    over = kept + "a"
+    parser = MailboxParser(allow_internationalized=True)
+    assert parser.parse(kept + "@example.com").local_part == kept
+    # One octet under is read as well.
+    assert parser.parse(kept[:-1] + "@example.com").local_part == kept[:-1]
+    with pytest.raises(library.MailboxSyntaxError) as raised:
+        parser.parse(over + "@example.com")
+    assert (raised.value.reason, raised.value.index) == ("LOCAL_PART_TOO_LONG", None)
+    assert str(raised.value) == "the local part is longer than 64 octets"
+    # Two characters that are octets of one standing together are no shortcut: 33 of U+00E9.
+    with pytest.raises(library.MailboxSyntaxError) as wide:
+        parser.parse("\u00e9" * 33 + "@example.com")
+    assert wide.value.reason == "LOCAL_PART_TOO_LONG"
     assert Mailbox.parse("a" * 64 + "@example.com").local_part == "a" * 64
+    with pytest.raises(library.MailboxSyntaxError) as ascii_over:
+        Mailbox.parse("a" * 65 + "@example.com")
+    assert ascii_over.value.reason == "LOCAL_PART_TOO_LONG"
+
+
+@pytest.mark.parametrize("character", ["\u00e9", "\u0800", "\U00020000"])
+def test_punycode_is_of_256_code_points_at_one_under_and_one_over(character: str) -> None:
+    for count in (255, 256):
+        # Judged by what it holds, which is no digit: a refusal that is no TOO_LONG.
+        with pytest.raises(library.PunycodeSyntaxError) as held:
+            library.decode_punycode(character * count)
+        assert held.value.reason == "DIGIT"
+    with pytest.raises(library.PunycodeSyntaxError) as raised:
+        library.decode_punycode(character * 257)
+    assert raised.value.reason == "TOO_LONG"
+    assert str(raised.value) == "the Punycode is longer than 256 code points"
+    with pytest.raises(library.PunycodeSyntaxError) as in_range:
+        library.decode_punycode("a" + character * 257 + "b", 1, 257)
+    assert in_range.value.reason == "DIGIT"
+    with pytest.raises(library.PunycodeSyntaxError) as past:
+        library.decode_punycode("a" + character * 257 + "b", 1, 258)
+    assert past.value.reason == "TOO_LONG"
+    assert library.encode_punycode(character * 100).startswith("")
+    with pytest.raises(ValueError, match="too long"):
+        library.encode_punycode(character * 257)
 
 
 def test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged(
@@ -1038,18 +1158,3 @@ def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
     with pytest.raises(InternetConstraintError):
         UriParser(min_length=1).parse("abcdef", 5, 2)
     assert is_ipv4("1.2.3.4", 9, 3) is False
-
-
-def test_a_length_of_three_octets_a_character_is_not_judged_by_a_shortcut() -> None:
-    # U+20000 is four octets of UTF-8, and U+0800 three: the minimum counts each as it is.
-    four = "\U00020000" * 3
-    three = "\u0800" * 4
-    assert IriParser(min_length=12).is_valid(four)
-    assert not IriParser(min_length=13).is_valid(four)
-    assert IriParser(min_length=12).is_valid(three)
-    assert not IriParser(min_length=13).is_valid(three)
-    assert IriParser(max_length=12).is_valid(four)
-    assert not IriParser(max_length=11).is_valid(four)
-    with pytest.raises(InternetConstraintError) as raised:
-        IriParser(min_length=13).parse(four)
-    assert raised.value.constraint == "MIN_LENGTH"

@@ -142,12 +142,12 @@ def _remake(text: str) -> Iri:
 
 def parse_uri(text: str, /, pos: int = 0, endpos: int = WHOLE) -> Iri:
     """
-    Reads a URI reference by RFC 3986 Appendix A's ``URI-reference``, of at most 8,192 octets of
-    UTF-8. A character beyond ASCII is refused first, wherever it is.
+    Reads a URI reference by RFC 3986 Appendix A's ``URI-reference``, of at most 8,192 code
+    points. A character beyond ASCII is refused first, wherever it is.
 
     Raises:
         IriSyntaxError: if the text is none.
-        IriConstraintError: if the text is of more than 8,192 octets.
+        IriConstraintError: if the text is of more than 8,192 code points.
         TypeError: if the text is not a ``str`` or a position is no ``int``.
     """
     return _URI.parse(text, pos, endpos)
@@ -155,12 +155,12 @@ def parse_uri(text: str, /, pos: int = 0, endpos: int = WHOLE) -> Iri:
 
 def parse_iri(text: str, /, pos: int = 0, endpos: int = WHOLE) -> Iri:
     """
-    Reads an IRI reference by RFC 3987 section 2.2's ``IRI-reference``, of at most 8,192 octets of
-    UTF-8. RFC 3987 section 4's bidirectional rules are not checked.
+    Reads an IRI reference by RFC 3987 section 2.2's ``IRI-reference``, of at most 8,192 code
+    points. RFC 3987 section 4's bidirectional rules are not checked.
 
     Raises:
         IriSyntaxError: if the text is none.
-        IriConstraintError: if the text is of more than 8,192 octets.
+        IriConstraintError: if the text is of more than 8,192 code points.
         TypeError: if the text is not a ``str`` or a position is no ``int``.
     """
     return _IRI.parse(text, pos, endpos)
@@ -231,12 +231,12 @@ class _ReferenceParser(Parser[Iri]):
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of the text, 0 where none is set."""
+        """The fewest code points of the text, 0 where none is set."""
         return self._least
 
     @property
     def max_length(self) -> int:
-        """The most octets of the text, 8,192 where none is set, 65,536 at the most."""
+        """The most code points of the text, 8,192 where none is set, 65,536 at the most."""
         return self._most
 
     @property
@@ -323,7 +323,7 @@ class UriParser(_ReferenceParser):
     held in lower case, sorted and without repeats, so that ``["b", "a"]`` and ``["A", "a", "b"]``
     make one parser, and an option given what unset is is no option.
 
-    ``min_length`` and ``max_length`` count the octets of the text's UTF-8, are judged before any
+    ``min_length`` and ``max_length`` count the code points of the text, are judged before any
     character is read, and make a refusal that holds no index. ``max_length`` is 8,192 where it is
     not set, and 65,536 at the most. ``schemes`` admits a reference whose scheme is one of them,
     compared with ASCII's letters folded and nothing else, so that U+017F is no ``s``.
@@ -331,8 +331,8 @@ class UriParser(_ReferenceParser):
     with a fragment.
 
     Args:
-        min_length: The fewest octets of the text, or None.
-        max_length: The most octets of the text, or None.
+        min_length: The fewest code points of the text, or None.
+        max_length: The most code points of the text, or None.
         schemes: The schemes admitted, a list of ``str`` but not one ``str``, or None.
         allow_relative: Whether a reference with no scheme is admitted, or None for true.
         allow_fragment: Whether a reference with a fragment is admitted, or None for true.
@@ -356,8 +356,8 @@ class IriParser(_ReferenceParser):
     Reads an IRI reference as ``parse_iri`` does, with the options that ``UriParser`` has.
 
     Args:
-        min_length: The fewest octets of the text, or None.
-        max_length: The most octets of the text, or None.
+        min_length: The fewest code points of the text, or None.
+        max_length: The most code points of the text, or None.
         schemes: The schemes admitted, a list of ``str`` but not one ``str``, or None.
         allow_relative: Whether a reference with no scheme is admitted, or None for true.
         allow_fragment: Whether a reference with a fragment is admitted, or None for true.

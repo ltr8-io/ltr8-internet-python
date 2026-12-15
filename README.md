@@ -31,10 +31,12 @@ https://ltr8.io.
 ## Requirements
 
 - Python 3.12 or later.
-- One dependency, of the same family: `ltr8-unicode-identifier`, whose tables of the Unicode
-  properties judge a host name. Until it is released, `pyproject.toml` names it by a reference to a
-  commit of its repository, which pip reads from GitHub, and a release of this library replaces the
-  reference by a version.
+- Two dependencies, of the same family:
+  - `ltr8-unicode-units>=1.0,<2`, from PyPI, which counts and compares the lengths of a text and
+    its UTF-8 octets;
+  - `ltr8-unicode-identifier`, whose tables of the Unicode properties judge a host name. Until it
+    is released, `pyproject.toml` names it by a reference to a commit of its repository, which pip
+    reads from GitHub, and a release of this library replaces the reference by a version.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.internet`, and
@@ -155,17 +157,34 @@ the address, and the `idna` codec of the standard library is IDNA2003's. None of
 ## The limits
 
 A type of a variable length has a default maximum that a caller raises to an upper bound of eight
-times it. Lengths are in octets of the text's UTF-8, a lone surrogate counting three, and are judged
-before any character is read.
+times it. Lengths are in code points of the text, a lone surrogate counting one as any code point
+does, and are judged before any character is read. A standard's own limits stay in octets, as its
+RFC states them: a label's 63, a name's 253 and a local part's 64. A text past a length option is
+refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose message states the
+limit in code points, as `the text is longer than max_length, 8192 code points`, and which is told
+from a malformed text by its class. A refusal holds nothing of the text.
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
-| URI reference, IRI reference | 8,192 | 65,536 | `UriParser`, `IriParser`: `max_length`, and `min_length` |
-| URI Template | 8,192 | 65,536 | `UriTemplateParser`: `max_length`, and `min_length` |
-| Mailbox with `allow_dot_atom_domain` | 1,024 | 8,192 | `MailboxParser`: `max_length`, and `min_length` |
-| Punycode | 256 | 256 | fixed: `TOO_LONG` at the start of the range; written, `encode_punycode` raises |
+| URI reference, IRI reference | 8,192 code points | 65,536 | `UriParser`, `IriParser`: `max_length`, and `min_length` |
+| URI Template | 8,192 code points | 65,536 | `UriTemplateParser`: `max_length`, and `min_length` |
+| Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 | `MailboxParser`: `max_length`, and `min_length` |
+| Punycode | 256 code points | 256 | fixed: `TOO_LONG` at the start of the range; written, `encode_punycode` raises |
 | Host name | 253 octets as A-labels, 63 in a label | none | `NAME_TOO_LONG`, `LABEL_TOO_LONG` |
-| Mailbox local part | 64 | none | `LOCAL_PART_TOO_LONG` |
+| Mailbox local part | 64 octets of UTF-8 | none | `LOCAL_PART_TOO_LONG` |
+
+A caller who needs a longer reference raises the default, to 65,536 at the most:
+
+```python
+from ltr8.internet import IriParser
+
+parser = IriParser(max_length=20_000)
+assert parser.is_valid("a" * 20_000)
+assert not parser.is_valid("a" * 20_001)
+```
+
+A text past the upper bound is read by a parser of the caller's own, and the library does not read
+it.
 
 `min_length` is judged before `max_length`. A `max_length` of 0 is a limit for a reference and a
 template, whose text may be empty, and a mailbox's is at least 1. The length options of a mailbox
@@ -212,7 +231,7 @@ allocates under 4 KiB.
 ## Conformance
 
 The tests read the hub's conformance suite, at the commit `SUITE_PIN` names, and fail where it is
-not fetched. It holds 8,655 cases in 40 files. The library answers 7,116 and skips 1,539: the cases
+not fetched. It holds 8,660 cases in 40 files. The library answers 7,121 and skips 1,539: the cases
 of `octets`, which are texts as octets, and a `str` library has no read of those. It holds a lone
 surrogate, a prefix of a list, a text too long to write, an expansion of a lone surrogate and a
 network of the other family, so it runs those, and the 15 cases of an option below 0, which Python's

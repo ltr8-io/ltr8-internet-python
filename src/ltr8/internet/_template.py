@@ -243,12 +243,12 @@ class UriTemplate(Frozen):
     @classmethod
     def parse(cls, text: str, /, pos: int = 0, endpos: int = WHOLE) -> "UriTemplate":
         """
-        Reads a template, at most 8,192 octets of UTF-8, as RFC 6570 section 2 writes it. A
-        ``UriTemplateParser`` reads a longer one, to 65,536 octets.
+        Reads a template, at most 8,192 code points, as RFC 6570 section 2 writes it. A
+        ``UriTemplateParser`` reads a longer one, to 65,536 code points.
 
         Raises:
             UriTemplateSyntaxError: if the text is no template.
-            UriTemplateConstraintError: if it is of more than 8,192 octets.
+            UriTemplateConstraintError: if it is of more than 8,192 code points.
             TypeError: if the text is not a ``str`` or a position is no ``int``.
         """
         return _DEFAULT.parse(text, pos, endpos)
@@ -312,14 +312,14 @@ class UriTemplateParser(Parser[UriTemplate]):
     ``max_length=8192`` and none make one parser, and so do ``min_length=0`` and none, and
     ``max_level=4`` and none.
 
-    ``min_length`` and ``max_length`` count the octets of the text's UTF-8, and are judged before
+    ``min_length`` and ``max_length`` count the code points of the text, and are judged before
     any character is read. ``max_length`` is 8,192 where it is not set, 65,536 at the most, and 0
     is a limit: the empty text is a template. ``max_level`` admits a template of that level or
     below.
 
     Args:
-        min_length: The fewest octets of the text, or None.
-        max_length: The most octets of the text, or None.
+        min_length: The fewest code points of the text, or None.
+        max_length: The most code points of the text, or None.
         max_level: The highest level admitted, 1 to 4, or None.
 
     Raises:
@@ -355,12 +355,12 @@ class UriTemplateParser(Parser[UriTemplate]):
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of the text, 0 where none is set."""
+        """The fewest code points of the text, 0 where none is set."""
         return self._least
 
     @property
     def max_length(self) -> int:
-        """The most octets of the text, 8,192 where none is set."""
+        """The most code points of the text, 8,192 where none is set."""
         return self._most
 
     @property

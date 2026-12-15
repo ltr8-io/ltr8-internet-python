@@ -1,7 +1,7 @@
 """
 RFC 3492's Punycode with IDNA's parameters (section 5), by sections 6.2 and 6.3. The integers are
 held to 2^31 - 1, the library's own choice of section 6.4's maxint, and a Punycode of more than 256
-octets, read or written, is refused: nothing else bounds it.
+code points, read or written, is refused: nothing else bounds it.
 """
 
 from ._errors import Fail

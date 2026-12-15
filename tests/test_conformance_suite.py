@@ -146,7 +146,7 @@ FAMILIES = {
     "mailbox.json": 160,
     "module-tables.json": 53,
     "octets.json": 1491,
-    "punycode.json": 183,
+    "punycode.json": 188,
     "reference-options.json": 163,
     "reference-structure.json": 216,
     "rfc3492.json": 44,
@@ -160,11 +160,11 @@ FAMILIES = {
     "uri-template.json": 550,
     "uritemplate-test.json": 145,
 }
-TOTAL = 8_655
+TOTAL = 8_660
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
     "octets": 1_539,
-    "lone_surrogates": 114,
+    "lone_surrogates": 116,
     "PREFIX_OF_COMPOSITE": 20,
     "TOO_LONG": 8,
     "NOT_UNICODE": 5,
@@ -208,7 +208,7 @@ FORMATS_OF_THE_SUITE = {
     "eui48": 257,
     "eui64": 214,
     "cidr4": 204,
-    "punycode": 196,
+    "punycode": 201,
     "cidr6": 155,
     "cidr4-network": 142,
     "cidr6-network": 89,
@@ -970,7 +970,7 @@ def test_asks_every_case_there_is() -> None:
     assert report.skipped == Counter(SKIPPED)
     skipped = sum(1 for case in cases if case.capabilities & DECLARED)
     assert skipped == 1_539
-    assert report.run == TOTAL - skipped == 7_116
+    assert report.run == TOTAL - skipped == 7_121
     assert report.passed == report.run
     assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)
     # The 15 cases of an option below 0 are run, and each is refused, as cases and not skips.

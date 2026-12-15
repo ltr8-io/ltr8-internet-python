@@ -11,7 +11,7 @@ README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encodi
 
 def test_the_examples_run() -> None:
     blocks = re.findall(r"```python\n(.*?)```", README, re.DOTALL)
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     for block in blocks:
         exec(compile(block, "README.md", "exec"), {})
 
@@ -40,9 +40,9 @@ def test_the_conformance_figures_are_the_suites() -> None:
 
 def test_the_limits_are_the_libraries() -> None:
     table = README[README.index("## The limits") : README.index("## What a read costs")]
-    assert "| URI reference, IRI reference | 8,192 | 65,536 |" in table
-    assert "| URI Template | 8,192 | 65,536 |" in table
-    assert "| Mailbox with `allow_dot_atom_domain` | 1,024 | 8,192 |" in table
+    assert "| URI reference, IRI reference | 8,192 code points | 65,536 |" in table
+    assert "| URI Template | 8,192 code points | 65,536 |" in table
+    assert "| Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 |" in table
     assert library.UriParser().max_length == 8192
     assert library.IriParser(max_length=65536).max_length == 65536
     assert library.UriTemplateParser().max_length == 8192

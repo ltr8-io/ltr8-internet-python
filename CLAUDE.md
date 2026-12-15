@@ -1,12 +1,13 @@
 # ltr8-internet — network identifiers of RFC 3986, 3987, 4291, 4632, 5322, 5890 to 5894 and 6570
 
-A Python library, `ltr8.internet`. Its one dependency is of the family, `ltr8-unicode-identifier`,
-named by a reference to a commit until a release names a version. Every module but `__init__.py` is
+A Python library, `ltr8.internet`. Its two dependencies are of the family: `ltr8-unicode-units`,
+named by its version (`>=1.0,<2`), and `ltr8-unicode-identifier`, named by a reference to a commit
+until a release names a version. Every module but `__init__.py` is
 private:
 
 | File | What it holds |
 |---|---|
-| `_text.py` | The range that `pos` and `endpos` give, the length of it in octets of UTF-8 asked as "more than" and "fewer than", and the one copy of it; the raising of a refusal, outside any `except` |
+| `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
 | `_frozen.py` | What every parser and value shares: immutability, no subclass, the validation of options, equality, `repr` and pickle of a parser |
 | `_scan_address.py` | The scans of an IPv4 or IPv6 address, a network and an EUI |
@@ -69,7 +70,7 @@ port's own reading.
 ```bash
 python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
 python -m pip install --group dev
-python -m pip install -e .          # the one dependency, which mypy and the tests import
+python -m pip install -e .          # the two dependencies, which mypy and the tests import
 ruff check
 ruff format --check
 mypy                                 # --strict, over src and tests
@@ -160,7 +161,7 @@ allow-direct-references` goes with it.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 8,655 at the pin, of which 7,116 are run and
+- **Every case of the suite is asked, and passes**: 8,660 at the pin, of which 7,121 are run and
   1,539 skipped, all of `octets`. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
   is asked of the plain read, a parser made with its options or with none, the read that answers
@@ -185,11 +186,19 @@ broken.
   `::test_an_expansion_refusal_says_what_the_variable_holds_and_where`). A refusal holds nothing of
   the text: no message, attribute, `__context__` or `repr`
   (`test_library.py::test_a_refusal_holds_nothing_of_the_text_and_nothing_chains`).
-- **The default maximum is 8,192 octets of UTF-8 for a reference and a template, 1,024 for a
-  mailbox of dot atoms, and the upper bound eight times it**, judged before any character is read,
-  a lone surrogate counting 3
-  (`test_library.py::test_a_length_is_of_octets_and_is_judged_before_the_text_is_read`,
-  `::test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged`).
+- **The default maximum is 8,192 code points for a reference and a template, 1,024 for a mailbox
+  of dot atoms, and the upper bound eight times it**, judged before any character is read, a lone
+  surrogate counting one, at the limit, one under and one over, for characters of one to four
+  octets (`test_library.py::test_a_default_length_is_of_code_points_at_one_under_and_one_over`,
+  `::test_a_minimum_and_a_maximum_are_of_code_points_at_one_under_and_one_over`,
+  `::test_a_lone_surrogate_and_a_pair_are_one_code_point_each`,
+  `::test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged`). A length's
+  message states the limit and holds no field.
+- **The standards' own limits stay in octets**: a label's 63 and a name's 253 as A-labels, and a
+  local part's 64 of UTF-8, which `ltr8-unicode-units` counts. Punycode's 256 is the library's own
+  and counts code points
+  (`::test_a_local_part_is_of_64_octets_whatever_its_characters_are`,
+  `::test_punycode_is_of_256_code_points_at_one_under_and_one_over`).
 - **A label past 63 characters is refused before any character of it is judged**, and a name past
   253 octets keeps no label
   (`::test_a_label_past_63_is_refused_before_any_character_of_it_is_judged`,

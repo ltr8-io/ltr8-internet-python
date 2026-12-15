@@ -202,7 +202,7 @@ MESSAGES = {
     ("punycode", "NOT_BASIC"): "the character at index {} is beyond ASCII before the last hyphen",
     ("punycode", "OVERFLOW"): "the integer that begins at index {} is past 2^31 - 1",
     ("punycode", "CODE_POINT"): "the integer that begins at index {} gives no code point",
-    ("punycode", "TOO_LONG"): "the Punycode is longer than 256 octets",
+    ("punycode", "TOO_LONG"): "the Punycode is longer than 256 code points",
     ("uri-reference", "UNCLOSED_IP_LITERAL"): "the bracket at index {} is never closed",
     ("uri-reference", "IPV6_ADDRESS"): "the literal at index {} is no IPv6 address",
     ("uri-reference", "AFTER_IP_LITERAL"): "the character at index {} follows the closing bracket",
@@ -287,11 +287,11 @@ CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
     ),
     "MIN_LENGTH": (
         lambda: UriParser(min_length=5).parse("a:b"),
-        "the text is of fewer octets of UTF-8 than min_length",
+        "the text is shorter than min_length, 5 code points",
     ),
     "MAX_LENGTH": (
         lambda: UriParser(max_length=2).parse("a:b"),
-        "the text is of more octets of UTF-8 than max_length",
+        "the text is longer than max_length, 2 code points",
     ),
     "ALLOW_RELATIVE": (
         lambda: UriParser(allow_relative=False).parse("/a"),
