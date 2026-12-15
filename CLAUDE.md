@@ -1,0 +1,229 @@
+# ltr8-internet — network identifiers of RFC 3986, 3987, 4291, 4632, 5322, 5890 to 5894 and 6570
+
+A Python library, `ltr8.internet`. Its one dependency is of the family, `ltr8-unicode-identifier`,
+named by a reference to a commit until a release names a version. Every module but `__init__.py` is
+private:
+
+| File | What it holds |
+|---|---|
+| `_text.py` | The range that `pos` and `endpos` give, the length of it in octets of UTF-8 asked as "more than" and "fewer than", and the one copy of it; the raising of a refusal, outside any `except` |
+| `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
+| `_frozen.py` | What every parser and value shares: immutability, no subclass, the validation of options, equality, `repr` and pickle of a parser |
+| `_scan_address.py` | The scans of an IPv4 or IPv6 address, a network and an EUI |
+| `_address.py` | The reads and writers of those, and their four parsers, which hold the lists of networks |
+| `_punycode.py`, `_idna.py` | RFC 3492; RFC 5892's derived property, Appendix A's contexts, and RFC 5893's Bidi rule |
+| `_scan_name.py` | A host name, label by label, and a host |
+| `_name.py` | `HostName`, its parser, `parse_host`, the Punycode functions and the `idna_` functions |
+| `_scan_reference.py`, `_ranges.py`, `_reference.py` | The scan of a URI or IRI reference, `ucschar` and `iprivate`, `Iri` and its two parsers |
+| `_scan_mailbox.py`, `_mailbox.py` | The scans of a mailbox and of a host and port, `Mailbox` and its parser |
+| `_scan_template.py`, `_template.py` | The scan of a URI Template, `UriTemplate`, its expansion and its parser |
+| `_hostport.py` | `HostPort` and its parser |
+
+**The values are the host's where the host has one.** An address is an `ipaddress.IPv4Address` or
+`IPv6Address`, built from the octets of the library's own scan: the host reads a text loosely
+(`tests/test_library.py::test_where_ipaddress_takes_what_the_standard_refuses`). A network that
+holds host bits is an `IPv4Interface` or `IPv6Interface`, since no `IPv4Network` holds
+`10.0.0.1/8`; a network parser, which asks for none, answers a `IPv4Network` or `IPv6Network`. A
+host name, a reference, a mailbox, a template and a host with a port are the library's own. The
+text is a `str`, and no read takes `bytes`. The port judges a character against ASCII's, and never
+by `\d`, `str.isdigit`, `int` or `$`.
+
+`README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
+repository keeps no list of its own.
+
+This repository is the Python port of the ltr8-internet project, one library in several languages,
+managed from its hub, `../ltr8-internet`
+([ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet)), whose `CLAUDE.md` describes
+the flow across repositories. The hub holds what every port shares:
+
+- the issues, for every port: this repository takes none;
+- `conformance/cases/`, the conformance suite, whose `README.md` is the contract of what every port
+  answers. The tests here read it at the hub commit `SUITE_PIN` names;
+- `docs/surface.md`, each public name in each language;
+- `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
+  port lacks. This port lacks `octets` alone, and 1,539 cases are skipped;
+- `docs/releasing.md`, the rules every release keeps.
+
+Three of the project's rules bear on every change here:
+
+- **No port is the reference.** The RFCs and the hub's contract are. What another port answers
+  settles nothing.
+- **A change starts from an issue at the hub**, which a commit and a pull request name as
+  `Refs ltr8-io/ltr8-internet#N` and never close. Issues are off in this repository, and third
+  parties cannot open pull requests here (`CONTRIBUTING.md`).
+- **The version is the project's**, in lockstep with every port.
+
+## Provenance
+
+Written from the hub's documents, its conformance suite and the text of the RFCs, and from no other
+port's code. After its answers passed the suite they were set beside the Java, TypeScript and Rust
+ports' over 93,371 texts of the hub's formats and over 2,223,878 host names. The answers were the
+same, but for the code points that the Unicode versions of the hosts assign differently and four
+labels to which the Rust port gives another Bidi class. Nothing was reported to the hub from this
+port's own reading.
+
+## Build
+
+**This list is the CI job, in order** (`.github/workflows/ci.yml`).
+
+```bash
+python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
+python -m pip install --group dev
+python -m pip install -e .          # the one dependency, which mypy and the tests import
+ruff check
+ruff format --check
+mypy                                 # --strict, over src and tests
+scripts/fetch-suite.sh               # the conformance suite, into .suite/, at SUITE_PIN
+pytest
+python scripts/measure.py --quick    # the dearest texts must be linear and in budget
+python -m build
+twine check --strict dist/*
+scripts/smoke.sh                     # installs the wheel into a fresh environment, imports it
+```
+
+CI runs the job on Python 3.12.0, the oldest `pyproject.toml` admits, on `ubuntu-24.04`, and on the
+newest released line, 3.15, on `ubuntu-26.04`. The names of the two jobs, `Python 3.12` and
+`Python 3.15`, are what `main`'s protection asks for. The whole suite is also run by hand on 3.13
+and 3.14, whose Unicode is 15.1 and 16.0.
+
+- The tests run against `src/`, and the editable install brings the dependency.
+- `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-internet` where that
+  holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
+  another commit, fails the tests and is never skipped.
+- `LTR8_HUB_INTERNET` names another checkout of the hub to read the cases of, so that a change to
+  the suite is tried before the pin moves.
+- `python scripts/measure.py` prints the time and the memory of the dearest texts, which the
+  README's What a read costs states. No test holds a clock.
+
+## Shipping a change
+
+Every change reaches `main` through a pull request, prose included.
+
+1. The change serves an issue at the hub, unless it is of prose alone. It is made on a branch from
+   an up-to-date `main`.
+2. A fix starts from its test, seen to fail without it.
+3. The whole of Build passes on Python 3.12 and on 3.15, each in an environment of its own.
+4. `README.md` and the Invariants below are true of the branch, and `CHANGELOG.md` has what a user
+   sees, under `## Unreleased`.
+5. Each commit and the pull request name the issue as `Refs ltr8-io/ltr8-internet#N`, never with a
+   closing keyword.
+6. A CI result is believed only once its run is matched to the head commit by its SHA
+   (`gh run list --commit <sha>`).
+7. A pull request of code is read by someone who did not write it. The manager merges it, with a
+   merge commit, and deletes its branch.
+
+## Releasing
+
+None has been made. A version published on PyPI is permanent, and no version is set anywhere until
+the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
+classifier `Private :: Do Not Upload` has PyPI refuse the package. **Before a release, the
+dependency on `ltr8-unicode-identifier` by a reference to a commit is replaced by a version**: PyPI
+refuses a package that names a direct reference, and `[tool.hatch.metadata]
+allow-direct-references` goes with it.
+
+1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
+   as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
+   owner `ltr8-io`, repository `ltr8-internet-python`, workflow `release.yml`, environment `pypi`.
+2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
+   and day, replaces the reference, and, the first time, removes the classifier and gives the README
+   its install line. On the owner's word its merge commit is tagged `v<version>`.
+3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
+   on `main`, runs the CI job on Python 3.12, and waits at the environment for the owner, whose
+   approval publishes.
+4. A pull request sets `version` to the next development version.
+
+## Conventions
+
+- Python 3.12, and one runtime dependency, of the family. The dev tools are the `dev` dependency
+  group, each pinned exactly.
+- `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
+- **A comment says why, never what.** Present tense, current contract. The public surface is the one
+  place a docstring says what.
+- A behaviour is pinned by a test that asserts results exactly. A message is compared whole.
+- No module holds a mutable value that callers share: a table is a `MappingProxyType` or a tuple,
+  and nothing is cached. No `functools.cache`.
+- No control character, bidirectional control or lone surrogate in source or tests, nor a character
+  beyond ASCII: an escape, written `\U000000e9` and not the character. A lone surrogate is
+  `chr(0xD800)`.
+- An internal contradiction is an explicit `raise AssertionError(...)`, never an `assert` statement
+  in `src/`, which `python -O` strips.
+- A refusal is raised where it is made, and never held by a name of the frame that raises it. It is
+  raised outside any `except` block, so that no `__context__` holds the text.
+- Hints are types and no string; `from __future__ import annotations` is not used. A class that the
+  library alone makes raises a `TypeError` on construction and on subclassing.
+- 100 columns, prose and code, tables and URLs excepted.
+- **No test reads a clock.** A rule that a read looks no further is held by what it looks at, by
+  the calls it makes, or by the memory it holds.
+
+## Invariants
+
+Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
+broken.
+
+- **Every case of the suite is asked, and passes**: 8,655 at the pin, of which 7,116 are run and
+  1,539 skipped, all of `octets`. The count of each file is asserted
+  (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
+  is asked of the plain read, a parser made with its options or with none, the read that answers
+  None, the one that answers whether, a range of a larger text, the judgement of the value by the
+  options, and the writer. A case is never changed to fit the port. The 15 cases of an option below
+  0 are run, and each is refused.
+- **A suite that is not fetched, or is of another commit, fails** and never skips
+  (`::test_a_suite_that_is_not_fetched_fails`,
+  `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer planted in a case
+  fails it, in each member a case can state
+  (`::test_finds_a_wrong_reason_and_a_wrong_index_in_every_format` and the tests after it).
+- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
+  `suite_reader.py` knows nothing of networks, so that another port can take it.
+- **No test is skipped** (`tests/conftest.py`,
+  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`).
+- **The reasons and indexes are the contract's**, an index in code points from the start of the text
+  passed, always an `int` but for the four reasons that name no place
+  (`test_conformance_suite.py`, each file; `test_messages.py`).
+- **A message is exactly one stated** for every reason and constraint, and quotes nothing
+  (`test_messages.py::test_every_message_is_compared_whole`,
+  `::test_every_constraint_message_is_compared_whole` for each of the 15 constraints, and
+  `::test_an_expansion_refusal_says_what_the_variable_holds_and_where`). A refusal holds nothing of
+  the text: no message, attribute, `__context__` or `repr`
+  (`test_library.py::test_a_refusal_holds_nothing_of_the_text_and_nothing_chains`).
+- **The default maximum is 8,192 octets of UTF-8 for a reference and a template, 1,024 for a
+  mailbox of dot atoms, and the upper bound eight times it**, judged before any character is read,
+  a lone surrogate counting 3
+  (`test_library.py::test_a_length_is_of_octets_and_is_judged_before_the_text_is_read`,
+  `::test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged`).
+- **A label past 63 characters is refused before any character of it is judged**, and a name past
+  253 octets keeps no label
+  (`::test_a_label_past_63_is_refused_before_any_character_of_it_is_judged`,
+  `::test_a_read_holds_at_most_a_few_times_its_text_in_memory`).
+- **A read of a range copies the range alone**
+  (`::test_a_read_of_a_range_reads_the_range_and_copies_nothing_else`).
+- **A zone identifier is refused wherever a value is taken**, in an address, a network and an
+  interface (`::test_a_zone_identifier_is_refused_wherever_a_value_is_taken`,
+  `::test_a_zone_identifier_is_refused_in_a_network_and_an_interface_wherever_one_is_taken`). An
+  interface is no address (`::test_an_interface_is_no_address`).
+- **What `ipaddress` reads loosely is stated, and each claim is run**
+  (`::test_where_ipaddress_takes_what_the_standard_refuses`,
+  `::test_where_ipaddress_refuses_what_the_standard_has`).
+- **Resolved options make one parser**, equal, hashed alike, and pickled whole
+  (`::test_resolved_options_make_one_parser`, `::test_values_pickle_and_compare_by_what_they_hold`).
+  Options that admit nothing raise when the parser is made (`::test_options_that_make_no_parser`).
+- **No class is subclassed or made but by a read, and none changes**
+  (`::test_no_class_is_subclassed`, `::test_a_value_is_made_by_a_read_alone`,
+  `::test_a_value_and_a_parser_do_not_change`).
+- **A `str` subclass is read by `str`'s own methods, and octets are no text**
+  (`::test_a_str_subclass_is_read_by_its_own_text`, `::test_octets_are_no_text`).
+- **No module holds a mutable value that callers share, and the imports are the standard library's
+  and the family's** (`::test_no_module_holds_a_mutable_value_that_callers_share`,
+  `::test_the_only_imports_are_the_standard_library_and_the_family`).
+- **Every hint resolves, and the public surface is `__all__`, with each class's public members held
+  exactly** (`::test_every_hint_resolves`, `::test_the_surface_is_what_all_names`,
+  `::test_each_public_class_has_exactly_its_public_members`). The types of the reasons, of the
+  constraints and of a host are public.
+- **A property of every code point is RFC 5892's by the host's Unicode**
+  (`::test_every_code_point_has_the_property_of_the_hosts_unicode`).
+- **Template expansion is section 3.2.1's, and unbounded**
+  (`::test_expansion`, `::test_expansion_is_of_the_values_the_caller_gives`,
+  `::test_expansion_is_unbounded_and_the_library_adds_no_limit_to_it`).
+- **The README is true**: its examples run, and every name and figure is the library's
+  (`test_readme.py`).
+- **Nothing that `scripts/measure.py` searches is dearer than its budget, or not linear** (run by
+  CI, and by hand after a change to a read).
