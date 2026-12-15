@@ -1,9 +1,9 @@
 """A host and an optional port: ``host [":" port]``, an IPv6 address in brackets."""
 
-from ipaddress import IPv4Address, IPv6Address
+from ipaddress import IPv6Address
 from typing import Any, cast, final
 
-from ._address import address_text
+from ._address import address_text, is_plain_address
 from ._errors import (
     Constraint,
     Fail,
@@ -50,7 +50,7 @@ class HostPort(Frozen):
         no_subclass(cls)
 
     def __init__(self, host: Host, port: int | None = None) -> None:
-        if not isinstance(host, HostName | IPv4Address | IPv6Address):
+        if not (isinstance(host, HostName) or is_plain_address(host)):
             raise TypeError(f"a host is wanted, not a {type(host).__name__}")
         if isinstance(host, IPv6Address):
             address_text(host)

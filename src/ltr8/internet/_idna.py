@@ -93,7 +93,33 @@ def _joins_right(character: str) -> bool:
     return joining_type(character) in ("DUAL_JOINING", "RIGHT_JOINING")
 
 
-def _context_holds(label: str, at: int) -> bool:
+class _Facts:
+    """What a rule asks of the whole label, found at most once however many characters ask."""
+
+    __slots__ = ("_arabic_indic", "_extended", "_kana")
+
+    def __init__(self) -> None:
+        self._kana: bool | None = None
+        self._arabic_indic: bool | None = None
+        self._extended: bool | None = None
+
+    def kana(self, label: str) -> bool:
+        if self._kana is None:
+            self._kana = any(script_of(c) in ("Hiragana", "Katakana", "Han") for c in label)
+        return self._kana
+
+    def arabic_indic(self, label: str) -> bool:
+        if self._arabic_indic is None:
+            self._arabic_indic = any(0x0660 <= ord(c) <= 0x0669 for c in label)
+        return self._arabic_indic
+
+    def extended(self, label: str) -> bool:
+        if self._extended is None:
+            self._extended = any(0x06F0 <= ord(c) <= 0x06F9 for c in label)
+        return self._extended
+
+
+def _context_holds(label: str, at: int, facts: _Facts) -> bool:
     """RFC 5892 Appendix A's rule for the CONTEXTJ or CONTEXTO code point at ``at``."""
     code = ord(label[at])
     before = label[at - 1] if at > 0 else None
@@ -119,21 +145,22 @@ def _context_holds(label: str, at: int) -> bool:
     if code in (0x05F3, 0x05F4):
         return before is not None and script_of(before) == "Hebrew"
     if code == 0x30FB:
-        return any(script_of(c) in ("Hiragana", "Katakana", "Han") for c in label)
+        return facts.kana(label)
     if 0x0660 <= code <= 0x0669:
-        return not any(0x06F0 <= ord(c) <= 0x06F9 for c in label)
+        return not facts.extended(label)
     if 0x06F0 <= code <= 0x06F9:
-        return not any(0x0660 <= ord(c) <= 0x0669 for c in label)
+        return not facts.arabic_indic(label)
     raise AssertionError(f"no contextual rule for U+{code:04X}")
 
 
 def character_violation(label: str) -> int | None:
     """The index of the first character of the label that RFC 5891 section 5.4 refuses, or None."""
+    facts = _Facts()
     for at, character in enumerate(label):
         found = property_of(character)
         if found in ("DISALLOWED", "UNASSIGNED"):
             return at
-        if found in ("CONTEXTJ", "CONTEXTO") and not _context_holds(label, at):
+        if found in ("CONTEXTJ", "CONTEXTO") and not _context_holds(label, at, facts):
             return at
     return None
 

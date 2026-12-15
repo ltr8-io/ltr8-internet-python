@@ -179,9 +179,11 @@ broken.
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
   passed, always an `int` but for the four reasons that name no place
   (`test_conformance_suite.py`, each file; `test_messages.py`).
-- **A message is exactly one stated** for every reason and constraint, quotes nothing
-  (`test_messages.py::test_every_message_is_compared_whole`), and a refusal holds nothing of the
-  text: no message, attribute, `__context__` or `repr`
+- **A message is exactly one stated** for every reason and constraint, and quotes nothing
+  (`test_messages.py::test_every_message_is_compared_whole`,
+  `::test_every_constraint_message_is_compared_whole` for each of the 15 constraints, and
+  `::test_an_expansion_refusal_says_what_the_variable_holds_and_where`). A refusal holds nothing of
+  the text: no message, attribute, `__context__` or `repr`
   (`test_library.py::test_a_refusal_holds_nothing_of_the_text_and_nothing_chains`).
 - **The default maximum is 8,192 octets of UTF-8 for a reference and a template, 1,024 for a
   mailbox of dot atoms, and the upper bound eight times it**, judged before any character is read,
@@ -194,8 +196,10 @@ broken.
   `::test_a_read_holds_at_most_a_few_times_its_text_in_memory`).
 - **A read of a range copies the range alone**
   (`::test_a_read_of_a_range_reads_the_range_and_copies_nothing_else`).
-- **A zone identifier is refused wherever a value is taken**
-  (`::test_a_zone_identifier_is_refused_wherever_a_value_is_taken`).
+- **A zone identifier is refused wherever a value is taken**, in an address, a network and an
+  interface (`::test_a_zone_identifier_is_refused_wherever_a_value_is_taken`,
+  `::test_a_zone_identifier_is_refused_in_a_network_and_an_interface_wherever_one_is_taken`). An
+  interface is no address (`::test_an_interface_is_no_address`).
 - **What `ipaddress` reads loosely is stated, and each claim is run**
   (`::test_where_ipaddress_takes_what_the_standard_refuses`,
   `::test_where_ipaddress_refuses_what_the_standard_has`).
@@ -210,8 +214,10 @@ broken.
 - **No module holds a mutable value that callers share, and the imports are the standard library's
   and the family's** (`::test_no_module_holds_a_mutable_value_that_callers_share`,
   `::test_the_only_imports_are_the_standard_library_and_the_family`).
-- **Every hint resolves, and the public surface is `__all__`** (`::test_every_hint_resolves`,
-  `::test_the_surface_is_what_all_names`).
+- **Every hint resolves, and the public surface is `__all__`, with each class's public members held
+  exactly** (`::test_every_hint_resolves`, `::test_the_surface_is_what_all_names`,
+  `::test_each_public_class_has_exactly_its_public_members`). The types of the reasons, of the
+  constraints and of a host are public.
 - **A property of every code point is RFC 5892's by the host's Unicode**
   (`::test_every_code_point_has_the_property_of_the_hosts_unicode`).
 - **Template expansion is section 3.2.1's, and unbounded**

@@ -92,12 +92,13 @@ private.
 | A network | `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text`; `IPv4NetworkParser`, `IPv6NetworkParser` |
 | An EUI | `parse_eui48`, `parse_eui64`, their `try_parse_` and `is_` forms, `eui48_text`, `eui64_text` |
 | A host name | `HostName` (`ascii`, `unicode`, `parse`, `try_parse`, `is_valid`), `HostNameParser` |
-| A host | `parse_host`, `try_parse_host`, `is_host`, `host_text`: a `HostName`, an `IPv4Address` or an `IPv6Address` |
+| A host | `parse_host`, `try_parse_host`, `is_host`, `host_text`; the type `Host` is a `HostName`, an `IPv4Address` or an `IPv6Address` |
 | A host and port | `HostPort` (`host`, `port`), `HostPortParser` |
 | Punycode and IDNA | `decode_punycode`, `try_decode_punycode`, `encode_punycode`, `idna_property`, `idna_character_violation`, `idna_has_right_to_left`, `idna_bidi_violation` |
 | A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`), `parse_uri`, `parse_iri`, their `try_parse_` and `is_` forms, `UriParser`, `IriParser` |
 | A URI Template | `UriTemplate` (`level`, `variables`, `expand`), `UriTemplateParser` |
 | A mailbox | `Mailbox` (`local_part`, `domain`), `MailboxParser` |
+| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes |
 | A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; `UriTemplateExpansionError` |
 
 The hub's `docs/surface.md` gives each name in each language.
@@ -118,9 +119,13 @@ The hub's `docs/surface.md` gives each name in each language.
   is made.
 - **No class of the library is subclassed**, and a value (`HostName`, `Iri`, `Mailbox`,
   `UriTemplate`) is made by a read alone.
-- **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` is a
-  valid `ipaddress` value, and `address_text`, `host_text` and `HostPort` raise a `ValueError` for
-  it. No text with a zone is read.
+- **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
+  `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values, and `address_text`, `network_text`,
+  `host_text`, `HostPort`, a parser's `violation` and the networks of its options raise a
+  `ValueError` for them. No text with a zone is read.
+- **An interface is no address.** `IPv4Interface("1.2.3.4/8")` is an `IPv4Address` to `ipaddress`,
+  and `address_text`, `host_text`, `HostPort` and an address parser raise a `TypeError` for it,
+  rather than drop its length.
 - **A host name is lower case, and only ASCII's letters are folded.** The Kelvin sign is refused,
   not read as `k`. A label is an LDH label, an A-label, or a U-label in NFC, whose characters RFC
   5892 permits by the Unicode of the host, in the context RFC 5892 Appendix A gives, under RFC
@@ -181,13 +186,21 @@ ASCII is judged by the Unicode data of the host, and no limit of this library bo
 | Read | Dearest text found | Time per character | Peak memory |
 |---|---|---|---|
 | Host name | labels of a letter and a zero width joiner | 2.4 microseconds | under 1 times the text |
+| Host name | labels of non-ASCII letters, `u.u.u` | 2.0 microseconds | under 1 times the text |
+| Host name | labels of the contextual rules A.7 and A.8 | 1.3 microseconds | under 1 times the text |
 | Host name | labels that begin `xn--` | 0.5 microseconds | under 1 times the text |
 | Host name | a fault at the very end | 0.2 microseconds | under 1 times the text |
+| Host and port | a host name of non-ASCII labels, read whole before the port | 2.1 microseconds | 0.7 times the text |
 | Reference, IRI | percent-encoded octets | 0.06 microseconds | 1.0 times the text |
-| URI Template | a list of expressions | 0.24 microseconds | under 1 times the text |
-| URI Template | distinct variable names | 0.07 microseconds | 17 times the text |
-| Mailbox | local and domain dot atoms | 0.07 microseconds | 1.1 times the text |
-| Address, network, EUI, Punycode, host with a port | a long text | under 0.1 microseconds | under 1 times the text |
+| URI Template | a list of expressions | 0.25 microseconds | under 1 times the text |
+| URI Template | 1,366 to 2,731 distinct two-character names | 0.14 microseconds | 42.5 times the text |
+| Mailbox | local and domain dot atoms | 0.08 microseconds | 1.1 times the text |
+| Mailbox | an internationalized domain, read whole before `DOMAIN_TOO_LONG` | 2.1 microseconds | under 1 times the text |
+| `idna_character_violation` | one label of 80,000 characters of rule A.7 | 0.7 microseconds | under 1 times the text |
+| Address, network, EUI, Punycode | a long text | under 0.1 microseconds | under 1 times the text |
+
+A template keeps each distinct name as a `str` of its own, so its memory is by the count of names:
+a name of two characters costs about 130 octets for three characters of the text.
 
 A text of a megabyte that is a host name of such labels takes about 2.4 seconds to read. A host
 name that is past 253 octets is refused only after the whole text is read, since a fault later in

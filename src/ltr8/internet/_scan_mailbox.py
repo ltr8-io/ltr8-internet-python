@@ -13,7 +13,7 @@ from ._scan_address import DIGITS
 from ._scan_name import Name, scan_host, scan_host_name
 
 _ATEXT = r"A-Za-z0-9!#$%&'*+\-/=?^_`{|}~"
-_BEYOND = r"\u0080-퟿-\U0010ffff"
+_BEYOND = r"\u0080-\ud7ff\ue000-\U0010ffff"
 _ATEXT_RUN = re.compile(f"[{_ATEXT}]*")
 _ATEXT_BEYOND_RUN = re.compile(f"[{_ATEXT}{_BEYOND}]*")
 _NOT_ASCII = re.compile("[^\x00-\x7f]")

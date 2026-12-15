@@ -15,6 +15,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from ltr8.unicode_identifier import script_of
 
 import ltr8.internet as library
 from ltr8.internet import (
@@ -52,22 +53,146 @@ from ltr8.internet import (
 )
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "ltr8" / "internet"
+# Aliases of types, which are no class and have no module of their own.
+TYPES = {"Host", "Constraint"} | {n for n in library.__all__ if n.endswith("Reason")}
 PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
 
 
 def test_the_surface_is_what_all_names() -> None:
     assert library.__all__ == sorted(library.__all__)
-    assert len(set(library.__all__)) == len(library.__all__) == 74
+    assert len(set(library.__all__)) == len(library.__all__) == 86
     for name, thing in PUBLIC:
-        assert thing.__module__ == "ltr8.internet", name
+        if name not in TYPES:
+            assert thing.__module__ == "ltr8.internet", name
         assert not name.startswith("_")
     # Nothing else of the package is public: a name without an underscore that is not in __all__.
     public = {name for name in dir(library) if not name.startswith("_")}
     assert public == set(library.__all__)
 
 
+# The public members of each public class, held exactly: a member added or lost is seen here, and
+# a caller's code is written against these names. An exception's are those of an instance.
+_P = ("is_valid", "parse", "try_parse")
+_OPTIONS = ("excluding", "within")
+MEMBERS: dict[str, tuple[str, ...]] = {
+    "HostName": ("ascii", "unicode", *_P),
+    "HostNameParser": ("allow_idn", "violation", *_P),
+    "HostPort": ("host", "port", *_P),
+    "HostPortParser": (
+        "allow_idn",
+        "allow_no_port",
+        "max_port",
+        "min_port",
+        "violation",
+        *_P,
+    ),
+    "IPv4AddressParser": (*_OPTIONS, "violation", *_P),
+    "IPv6AddressParser": (*_OPTIONS, "violation", *_P),
+    "IPv4NetworkParser": (*_OPTIONS, "max_prefix", "min_prefix", "violation", *_P),
+    "IPv6NetworkParser": (*_OPTIONS, "max_prefix", "min_prefix", "violation", *_P),
+    "Iri": (
+        "fragment",
+        "host",
+        "host_kind",
+        "is_relative",
+        "path",
+        "port",
+        "query",
+        "scheme",
+        "userinfo",
+    ),
+    "IriParser": (
+        "allow_fragment",
+        "allow_relative",
+        "max_length",
+        "min_length",
+        "schemes",
+        "violation",
+        *_P,
+    ),
+    "UriParser": (
+        "allow_fragment",
+        "allow_relative",
+        "max_length",
+        "min_length",
+        "schemes",
+        "violation",
+        *_P,
+    ),
+    "Mailbox": ("domain", "local_part", *_P),
+    "MailboxParser": (
+        "allow_dot_atom_domain",
+        "allow_internationalized",
+        "max_length",
+        "min_length",
+        "violation",
+        *_P,
+    ),
+    "UriTemplate": ("expand", "level", "variables", *_P),
+    "UriTemplateParser": ("max_length", "max_level", "min_length", "violation", *_P),
+}
+
+
+def test_each_public_class_has_exactly_its_public_members() -> None:
+    classes = {name for name, thing in PUBLIC if inspect.isclass(thing)}
+    errors = {name for name in classes if name.endswith("Error")}
+    assert classes - errors == set(MEMBERS)
+    for name in sorted(MEMBERS):
+        found = {
+            member
+            for member in dir(getattr(library, name))
+            if not member.startswith("_") and member not in dir(Exception)
+        }
+        assert found == set(MEMBERS[name]), name
+        assert tuple(sorted(MEMBERS[name])) == tuple(sorted(set(MEMBERS[name]))), name
+    for name in sorted(errors):
+        assert not {m for m in dir(getattr(library, name)) if not m.startswith("_")} - set(
+            dir(Exception)
+        ), name
+
+
+def test_a_refusal_has_exactly_its_public_attributes() -> None:
+    def attributes(error: Exception) -> set[str]:
+        return {m for m in dir(error) if not m.startswith("_") and m not in dir(Exception)}
+
+    with pytest.raises(library.InternetSyntaxError) as syntax:
+        library.parse_ipv4("x")
+    assert attributes(syntax.value) == {"index", "reason"}
+    with pytest.raises(library.InternetConstraintError) as constraint:
+        library.UriParser(max_length=1).parse("ab")
+    assert attributes(constraint.value) == {"constraint"}
+    with pytest.raises(library.UriTemplateExpansionError) as expansion:
+        library.UriTemplate.parse("{a:1}").expand({"a": ["x"]})
+    assert attributes(expansion.value) == {"index", "reason"}
+
+
+def test_the_types_of_the_reasons_and_the_constraints_are_public() -> None:
+    for name in (
+        "AddressReason",
+        "NetworkReason",
+        "EuiReason",
+        "HostReason",
+        "PunycodeReason",
+        "IriReason",
+        "MailboxReason",
+        "UriTemplateReason",
+        "ExpansionReason",
+        "HostPortReason",
+        "Constraint",
+    ):
+        assert name in library.__all__
+        assert typing.get_args(getattr(library, name))
+    assert typing.get_args(library.Host) == (
+        library.HostName,
+        ipaddress.IPv4Address,
+        ipaddress.IPv6Address,
+    )
+
+
 def test_every_hint_resolves() -> None:
     for name, thing in PUBLIC:
+        if name in TYPES:
+            continue
         members = [thing]
         if inspect.isclass(thing):
             members += [
@@ -181,9 +306,9 @@ def test_a_value_and_a_parser_do_not_change() -> None:
 
 def test_values_pickle_and_compare_by_what_they_hold() -> None:
     values: list[Any] = [
-        HostName.parse("Bücher.example"),
+        HostName.parse("B\u00fccher.example"),
         parse_uri("http://h:80/p?q#f"),
-        library.parse_iri("//h/ü"),
+        library.parse_iri("//h/\u00fc"),
         Mailbox.parse("a@b.example"),
         UriTemplate.parse("{+a}/{b*}"),
         HostPort.parse("[::1]:80"),
@@ -201,7 +326,9 @@ def test_values_pickle_and_compare_by_what_they_hold() -> None:
         assert again == value
         assert hash(again) == hash(value)
         assert repr(again) == repr(value)
-    assert HostName.parse("BÜCHER".lower() + ".example") == HostName.parse("xn--bcher-kva.example")
+    assert HostName.parse("B\u00dcCHER".lower() + ".example") == HostName.parse(
+        "xn--bcher-kva.example"
+    )
     assert HostName.parse("a") != "a"
     assert HostName.parse("a.example") != Mailbox.parse("a@b.example")
 
@@ -376,12 +503,12 @@ class Lying(str):
 def test_a_str_subclass_is_read_by_its_own_text() -> None:
     assert parse_ipv4(Lying("1.2.3.4")) == ipaddress.IPv4Address("1.2.3.4")
     assert is_ipv4(Lying("1.2.3.4"))
-    assert HostName.parse(Lying("Bücher.example")).unicode == "bücher.example"
+    assert HostName.parse(Lying("B\u00fccher.example")).unicode == "b\u00fccher.example"
     assert parse_uri(Lying("http://h/p")).path == "/p"
     assert Mailbox.parse(Lying("a@b.example")).domain == "b.example"
     assert UriTemplate.parse(Lying("{a}")).variables == ("a",)
     assert type(parse_uri(Lying("http://h/p")).path) is str
-    assert UriTemplate.parse("{a}").expand({"a": Lying("é")}) == "%C3%A9"
+    assert UriTemplate.parse("{a}").expand({"a": Lying("\u00e9")}) == "%C3%A9"
     with pytest.raises(InternetSyntaxError) as raised:
         parse_ipv4(Lying("1.2.3.x"))
     assert raised.value.index == 6
@@ -429,7 +556,7 @@ def test_a_range_is_read_as_re_reads_it() -> None:
             parse_ipv4("1.2.3.4", bad)  # type: ignore[arg-type]
     assert try_parse_ipv4("x1.2.3.4", True) is not None
     with pytest.raises(InternetSyntaxError) as raised:
-        parse_ipv4("é1.2.3.4é", 1, 7)
+        parse_ipv4("\u00e91.2.3.4\u00e9", 1, 7)
     assert raised.value.index == 7
 
 
@@ -495,12 +622,12 @@ def test_the_errors_are_the_documented_classes() -> None:
     assert issubclass(InternetError, ValueError)
     assert issubclass(UriTemplateExpansionError, InternetError)
     with pytest.raises(library.HostNameConstraintError) as raised:
-        HostNameParser(allow_idn=False).parse("bücher.example")
+        HostNameParser(allow_idn=False).parse("b\u00fccher.example")
     assert raised.value.constraint == "ALLOW_IDN"
     assert str(raised.value) == "the name holds an A-label or a U-label, which allow_idn refuses"
     assert raised.value.args == (str(raised.value), "ALLOW_IDN")
     with pytest.raises(library.IriConstraintError) as length:
-        UriParser(max_length=3).parse("http://é")
+        UriParser(max_length=3).parse("http://\u00e9")
     assert length.value.constraint == "MAX_LENGTH"
     with pytest.raises(library.IriConstraintError) as short:
         UriParser(min_length=20).parse("a")
@@ -611,7 +738,7 @@ def test_a_name_that_is_too_long_keeps_no_label() -> None:
 @pytest.mark.parametrize(
     ("template", "variables", "expected"),
     [
-        ("{a}", {"a": "é"}, "%C3%A9"),
+        ("{a}", {"a": "\u00e9"}, "%C3%A9"),
         ("{+a}", {"a": "a b%41"}, "a%20b%41"),
         ("{#a}", {"a": "/?#"}, "#/?#"),
         ("{a}", {"a": None}, ""),
@@ -630,8 +757,8 @@ def test_a_name_that_is_too_long_keeps_no_label() -> None:
         ("{/a*}", {"a": ["x", "y"]}, "/x/y"),
         ("{?a*}", {"a": {"k": "v", "e": ""}}, "?k=v&e="),
         ("{;a*}", {"a": {"k": "v", "e": ""}}, ";k=v;e"),
-        ("{a}", {"a": {"k": "é"}}, "k,%C3%A9"),
-        ("é{a}", {"a": "1"}, "%C3%A91"),
+        ("{a}", {"a": {"k": "\u00e9"}}, "k,%C3%A9"),
+        ("\u00e9{a}", {"a": "1"}, "%C3%A91"),
         ("%41{a}", {"a": "1"}, "%411"),
         ("{.a,b}", {"a": "1", "b": "2"}, ".1.2"),
     ],
@@ -808,3 +935,121 @@ def test_every_code_point_has_the_property_of_the_hosts_unicode() -> None:
     known = PROPERTY_COUNTS.get(unicodedata.unidata_version)
     if known is not None:
         assert counts == known
+
+
+ZONED_NETWORK = ipaddress.IPv6Network("fe80::%eth0/64")
+ZONED_INTERFACE = ipaddress.IPv6Interface("fe80::1%eth0/64")
+
+
+def test_a_zone_identifier_is_refused_in_a_network_and_an_interface_wherever_one_is_taken() -> None:
+    for take in (
+        lambda: library.network_text(ZONED_NETWORK),
+        lambda: library.network_text(ZONED_INTERFACE),
+        lambda: library.IPv6NetworkParser().violation(ZONED_NETWORK),
+        lambda: library.IPv6NetworkParser().violation(ZONED_INTERFACE),
+        lambda: library.IPv6NetworkParser(max_prefix=64).violation(ZONED_NETWORK),
+        lambda: library.IPv6AddressParser(within=[ZONED_NETWORK]),
+        lambda: library.IPv6AddressParser(excluding=[ZONED_NETWORK]),
+        lambda: library.IPv6AddressParser(within=[ZONED_INTERFACE]),
+        lambda: library.IPv6NetworkParser(within=[ZONED_NETWORK]),
+        lambda: library.IPv6NetworkParser(excluding=[ZONED_NETWORK]),
+        lambda: library.IPv6NetworkParser(excluding=[ZONED_INTERFACE]),
+    ):
+        with pytest.raises(ValueError, match="zone identifier"):
+            take()
+
+
+def test_an_interface_is_no_address() -> None:
+    for interface in (ipaddress.IPv4Interface("1.2.3.4/8"), ipaddress.IPv6Interface("::1/64")):
+        for take in (
+            lambda i=interface: address_text(i),
+            lambda i=interface: host_text(i),
+            lambda i=interface: HostPort(i),
+            lambda i=interface: library.IPv4AddressParser().violation(i),
+            lambda i=interface: library.IPv6AddressParser().violation(i),
+        ):
+            with pytest.raises(TypeError):
+                take()
+    assert address_text(ipaddress.IPv4Address("1.2.3.4")) == "1.2.3.4"
+
+
+def test_the_writer_of_an_eui_takes_its_count_and_no_other() -> None:
+    assert library.eui48_text(b"\x00\x01\x02\x03\x04\xff") == "00-01-02-03-04-FF"
+    assert library.eui64_text(bytearray(b"\x00" * 7 + b"\xab")) == "00-00-00-00-00-00-00-AB"
+    assert library.eui48_text(memoryview(b"\x01" * 6)) == "01-01-01-01-01-01"
+    for count in (0, 5, 7, 8):
+        with pytest.raises(ValueError, match="an EUI of 6 octets is wanted"):
+            library.eui48_text(bytes(count))
+    for count in (6, 7, 9):
+        with pytest.raises(ValueError, match="an EUI of 8 octets is wanted"):
+            library.eui64_text(bytes(count))
+
+
+def test_a_contextual_rule_judges_the_character_before_or_after_as_rfc_5892_says() -> None:
+    # A.5 and A.6 want a Hebrew letter before; A.4 a Greek letter after.
+    assert idna_character_violation("א׳") is None
+    assert idna_character_violation("א״") is None
+    assert idna_character_violation("׳א") == 0
+    assert idna_character_violation("״א") == 0
+    assert idna_character_violation("a׳") == 1
+    assert idna_character_violation("͵α") is None
+    assert idna_character_violation("α͵") == 1
+    assert idna_character_violation("͵") == 0
+    # A.3 wants an l on each side.
+    assert idna_character_violation("l·l") is None
+    assert idna_character_violation("l·a") == 1
+    assert idna_character_violation("a·l") == 1
+
+
+def test_a_label_rule_of_the_whole_label_is_judged_once_for_the_label() -> None:
+    # A.7 wants a Hiragana, Katakana or Han character in the label; A.8 and A.9 exclude each other.
+    assert idna_character_violation("・ア") is None
+    assert idna_character_violation("ア・") is None
+    assert idna_character_violation("a・") == 1
+    assert idna_character_violation("・・一") is None
+    assert idna_character_violation("ب٠") is None
+    assert idna_character_violation("ب۰") is None
+    assert idna_character_violation("٠۰") == 0
+    assert idna_character_violation("۰٠") == 0
+
+
+def test_the_whole_label_rules_look_at_the_label_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def counting(character: str) -> str | None:
+        nonlocal calls
+        calls += 1
+        return script_of(character)
+
+    monkeypatch.setattr("ltr8.internet._idna.script_of", counting)
+    for size in (100, 800):
+        calls = 0
+        assert idna_character_violation("・" * size + "ア") is None
+        assert calls <= size + 1
+    for size in (100, 800):
+        calls = 0
+        assert idna_character_violation("・" * size) == 0
+        assert calls <= size + 1
+
+
+def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
+    assert UriParser().parse("abcdef", 5, 2) == UriParser().parse("")
+    assert parse_uri("abcdef", 5, 2) == parse_uri("")
+    with pytest.raises(InternetConstraintError):
+        UriParser(min_length=1).parse("abcdef", 5, 2)
+    assert is_ipv4("1.2.3.4", 9, 3) is False
+
+
+def test_a_length_of_three_octets_a_character_is_not_judged_by_a_shortcut() -> None:
+    # U+20000 is four octets of UTF-8, and U+0800 three: the minimum counts each as it is.
+    four = "\U00020000" * 3
+    three = "ࠀ" * 4
+    assert IriParser(min_length=12).is_valid(four)
+    assert not IriParser(min_length=13).is_valid(four)
+    assert IriParser(min_length=12).is_valid(three)
+    assert not IriParser(min_length=13).is_valid(three)
+    assert IriParser(max_length=12).is_valid(four)
+    assert not IriParser(max_length=11).is_valid(four)
+    with pytest.raises(InternetConstraintError) as raised:
+        IriParser(min_length=13).parse(four)
+    assert raised.value.constraint == "MIN_LENGTH"

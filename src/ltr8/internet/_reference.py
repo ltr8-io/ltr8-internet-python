@@ -328,7 +328,7 @@ class UriParser(_ReferenceParser):
     not set, and 65,536 at the most. ``schemes`` admits a reference whose scheme is one of them,
     compared with ASCII's letters folded and nothing else, so that U+017F is no ``s``.
     ``allow_relative=False`` refuses a reference with no scheme, and ``allow_fragment=False`` one
-    with no fragment, as the option's name is read by the hub's contract.
+    with a fragment.
 
     Args:
         min_length: The fewest octets of the text, or None.

@@ -21,7 +21,31 @@ import ltr8.internet as lib
 # size in octets. The host name's is the dearest: each character of a label that is not ASCII is
 # judged by the Unicode data of the host, and no limit of the library bounds a name's text.
 TIME_BUDGET_US = {"name": 15.0, "other": 2.0}
-MEMORY_BUDGET = 40.0
+# A template keeps each distinct name as a str of its own, about 130 octets for two or three
+# characters of the text, so its dearest text is a list of distinct two-character names: 42.5 times.
+MEMORY_BUDGET = 48.0
+
+
+_NAME_CHARACTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+
+def _names(count: int, width: int) -> str:
+    """A template of ``count`` distinct variable names of ``width`` characters each."""
+    base = len(_NAME_CHARACTERS)
+    found = []
+    for counted in range(count):
+        number = counted
+        digits = []
+        for _ in range(width):
+            number, rest = divmod(number, base)
+            digits.append(_NAME_CHARACTERS[rest])
+        found.append("".join(reversed(digits)))
+    return "{" + ",".join(found) + "}"
+
+
+def _encoded_names(count: int) -> str:
+    found = [f"%{number // 16:X}{number % 16:X}" for number in range(count)]
+    return "{" + ",".join(f"%41{name}" for name in found) + "}"
 
 
 def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
@@ -47,26 +71,48 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
             lib.HostName.parse,
             "name",
         ),
+        "name: A.7 labels": (
+            ("\u30fb" * 55 + "\u30a2.") * (n // 57) + "a",
+            lib.HostName.parse,
+            "name",
+        ),
+        "name: A.8 labels": (
+            ("\u0628" + "\u0660" * 55 + ".") * (n // 57) + "a",
+            lib.HostName.parse,
+            "name",
+        ),
+        "idna: A.7 one label": ("\u30fb" * n + "\u30a2", lib.idna_character_violation, "name"),
+        "idna: A.8 one label": (
+            "\u0628" + "\u0660" * n + "\u06f0",
+            lib.idna_character_violation,
+            "name",
+        ),
         "name: late fault": ("a." * pairs + "-", lib.HostName.parse, "name"),
         "host: bracket": ("[" + "1:" * pairs, lib.parse_host, "other"),
         "ipv6: long": (":".join(["1"] * 8) + "x" * n, lib.parse_ipv6, "other"),
         "network: long prefix": ("1.2.3.4/" + "1" * n, lib.parse_ipv4_network, "other"),
-        "host-port: name": ("\u00fc." * pairs + ":80", lib.HostPort.parse, "name"),
+        "host-port: name": ("\u00fc." * pairs + "a:80", lib.HostPort.parse, "name"),
         "uri: path": ("s:" + "a/" * min(pairs, 32000), uri, "other"),
         "uri: percent": ("s:" + "%41" * min(n // 3, 21000), uri, "other"),
         "iri: ucschar": ("s:/" + "\u00fc" * min(n, 32000), iri, "other"),
         "uri: userinfo": ("//" + "u:" * min(pairs, 32000) + "@h", uri, "other"),
         "template: expressions": ("{a}" * min(n // 3, 21000), template, "other"),
-        "template: names": (
-            "{" + ",".join(f"a{i}" for i in range(min(n // 8, 5000))) + "}",
+        "template: names of 1 to 3": (
+            "{" + _names(min(n // 5, 4000), 3)[1:],
             template,
             "other",
         ),
+        "template: 2-char names 1366": (_names(1366, 2), template, "other"),
+        "template: 2-char names 2731": (_names(2731, 2), template, "other"),
+        "template: 2-char names 5462": (_names(5462, 2), template, "other"),
+        "template: 1-char names": (_names(64, 1), template, "other"),
+        "template: 3-char names": (_names(min(n // 4, 16000), 3), template, "other"),
+        "template: encoded names": (_encoded_names(256), template, "other"),
         "template: modifiers": ("{a:9999,b*}" * min(n // 11, 5000), template, "other"),
         "mailbox: dot atoms": ("a." * 2000 + "a@" + "b." * 2000 + "b", dot_atom, "other"),
         "mailbox: local part": ("a." * pairs + "@x.com", lib.Mailbox.parse, "other"),
         "mailbox: domain": (
-            "a@" + "\u00fc." * pairs,
+            "a@" + "\u00fc." * pairs + "a",
             lib.MailboxParser(allow_internationalized=True).parse,
             "name",
         ),

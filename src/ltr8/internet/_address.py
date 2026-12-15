@@ -207,7 +207,7 @@ def is_eui64(text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
     return try_parse_eui64(text, pos, endpos) is not None
 
 
-def eui48_text(octets: bytes, /) -> str:
+def eui48_text(octets: bytes | bytearray | memoryview, /) -> str:
     """
     Writes six octets as RFC 9542 section 1.1 does: two upper-case hexadecimal digits an octet,
     separated by ``-``.
@@ -219,7 +219,7 @@ def eui48_text(octets: bytes, /) -> str:
     return _eui_text(octets, 6)
 
 
-def eui64_text(octets: bytes, /) -> str:
+def eui64_text(octets: bytes | bytearray | memoryview, /) -> str:
     """Writes eight octets as ``eui48_text`` writes six."""
     return _eui_text(octets, 8)
 
@@ -233,6 +233,13 @@ def _eui_text(octets: object, count: int) -> str:
     return "-".join(f"{octet:02X}" for octet in held)
 
 
+def is_plain_address(value: object) -> bool:
+    """Whether the value is an address of the host's, and no interface, which has a length."""
+    return isinstance(value, IPv4Address | IPv6Address) and not isinstance(
+        value, IPv4Interface | IPv6Interface
+    )
+
+
 def address_text(address: IPv4Address | IPv6Address, /) -> str:
     """
     Writes an address: the dotted quad, or RFC 5952 section 4's text, which is lower case with no
@@ -241,9 +248,12 @@ def address_text(address: IPv4Address | IPv6Address, /) -> str:
     IPv4-mapped prefix ``::ffff:0:0/96`` alone, whatever the host's own ``str`` does.
 
     Raises:
-        TypeError: if the argument is no address.
+        TypeError: if the argument is no address, or is an interface, whose length is no part of
+            an address.
         ValueError: if it has a zone identifier.
     """
+    if not is_plain_address(address):
+        raise TypeError(f"an address is wanted, not a {type(address).__name__}")
     if isinstance(address, IPv4Address):
         return ".".join(str(octet) for octet in _PACKED_V4(address))
     if isinstance(address, IPv6Address):
@@ -307,6 +317,12 @@ def _address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6A
     return IPv6Address(_PACKED_V6(interface))
 
 
+def _unzoned(network: IPv4Network | IPv6Network) -> None:
+    # The host's IPv6Network holds a zone in its address, as IPv6Network("fe80::%eth0/64") does.
+    if isinstance(network, IPv6Network) and _SCOPE(network.network_address) is not None:
+        raise ValueError("a network with a zone identifier is no network of the library")
+
+
 # The networks of an option, as a number and a length of each family, once resolved.
 
 _Net = tuple[int, int]
@@ -340,6 +356,7 @@ def _net_of(name: str, item: object, width: int) -> _Net:
         found = _network_of(item)
         _address_of(item)
     elif isinstance(item, IPv4Network | IPv6Network):
+        _unzoned(item)
         found = item
     else:
         raise TypeError(f"{name} holds a {type(item).__name__}, and no network")
@@ -435,7 +452,7 @@ class IPv4AddressParser(Parser[IPv4Address]):
         Raises:
             TypeError: if the argument is no ``IPv4Address``.
         """
-        if not isinstance(address, IPv4Address):
+        if not isinstance(address, IPv4Address) or not is_plain_address(address):
             raise TypeError(f"an IPv4Address is wanted, not a {type(address).__name__}")
         return _broken_address(address, self._within, self._excluding, IPV4_WIDTH)
 
@@ -508,7 +525,7 @@ class IPv6AddressParser(Parser[IPv6Address]):
             TypeError: if the argument is no ``IPv6Address``.
             ValueError: if it has a zone identifier.
         """
-        if not isinstance(address, IPv6Address):
+        if not isinstance(address, IPv6Address) or not is_plain_address(address):
             raise TypeError(f"an IPv6Address is wanted, not a {type(address).__name__}")
         if _SCOPE(address) is not None:
             raise ValueError("an address with a zone identifier is no address of the library")
@@ -804,6 +821,7 @@ def _broken_network(
         number = int(address)
         length = base.prefixlen
     else:
+        _unzoned(network)
         number = int(network.network_address)
         length = network.prefixlen
     if number & ((1 << (width - length)) - 1):

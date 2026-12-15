@@ -5,10 +5,27 @@ the whole text's start. No message quotes a character of the text: ``test_refusa
 """
 
 from collections.abc import Callable
+from ipaddress import ip_network
+from typing import get_args
 
 import pytest
 
-from ltr8.internet import InternetSyntaxError
+from ltr8.internet import (
+    HostNameParser,
+    HostPortParser,
+    InternetConstraintError,
+    InternetSyntaxError,
+    IPv4AddressParser,
+    IPv4NetworkParser,
+    IPv6AddressParser,
+    IriParser,
+    MailboxParser,
+    UriParser,
+    UriTemplate,
+    UriTemplateExpansionError,
+    UriTemplateParser,
+)
+from ltr8.internet._errors import Constraint
 from tests.suite_reader import Refused
 from tests.test_conformance_suite import _AFTER, _BEFORE, _PLAIN, DECLARED, _cases
 
@@ -131,7 +148,7 @@ MESSAGES = {
     ): "the percent sign at index {} is not followed by two hexadecimal digits",
     ("ipv4", "UNEXPECTED_END"): "the text ends at index {}, and the address goes on",
     ("host", "NOT_IPV4"): "the text is no IPv4 address, as index {} shows",
-    ("ipv4", "OCTET_ABOVE_255"): "the decimal octet that ends at index {} is above 255",
+    ("ipv4", "OCTET_ABOVE_255"): "the digit at index {} makes the decimal octet above 255",
     ("ipv4", "LEADING_ZERO"): "the decimal octet that begins before index {} has a leading zero",
     ("ipv4", "OCTET_COUNT"): "the point at index {} follows the fourth decimal octet",
     ("host", "LABEL_CHARACTER"): "the character at index {} is no letter, digit or hyphen",
@@ -162,7 +179,7 @@ MESSAGES = {
     ("ipv6", "GROUP_TOO_LONG"): "the group has a fifth hexadecimal digit at index {}",
     ("ipv6", "OCTET_COUNT"): "the point at index {} follows the fourth decimal octet",
     ("ipv6", "LEADING_ZERO"): "the decimal octet that begins before index {} has a leading zero",
-    ("ipv6", "OCTET_ABOVE_255"): "the decimal octet that ends at index {} is above 255",
+    ("ipv6", "OCTET_ABOVE_255"): "the digit at index {} makes the decimal octet above 255",
     (
         "iri-reference",
         "PRIVATE_USE",
@@ -226,3 +243,188 @@ def test_every_message_is_compared_whole() -> None:
         assert str(error) == expected, case.id
         assert error.args == (expected, case.outcome.reason, index), case.id
     assert seen == set(MESSAGES)
+
+
+def _constraint(call: Callable[[], object]) -> InternetConstraintError:
+    with pytest.raises(InternetConstraintError) as raised:
+        call()
+    return raised.value
+
+
+# Each of the 15 constraints, the text that makes it, and its message whole. The sentences state
+# what is true of the text: an option that refuses a fragment is broken by a text that has one.
+CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
+    "ZERO_HOST_BITS": (
+        lambda: IPv4NetworkParser().parse("10.0.0.1/8"),
+        "the network has a bit set past its prefix",
+    ),
+    "MIN_PREFIX": (
+        lambda: IPv4NetworkParser(min_prefix=8).parse("0.0.0.0/4"),
+        "the prefix length is below min_prefix",
+    ),
+    "MAX_PREFIX": (
+        lambda: IPv4NetworkParser(max_prefix=8).parse("10.0.0.0/9"),
+        "the prefix length is above max_prefix",
+    ),
+    "WITHIN": (
+        lambda: IPv4AddressParser(within=["10.0.0.0/8"]).parse("11.0.0.1"),
+        "the value is inside none of the networks of within",
+    ),
+    "EXCLUDING": (
+        lambda: IPv4AddressParser(excluding=["10.0.0.0/8"]).parse("10.0.0.1"),
+        "the value is inside a network of excluding",
+    ),
+    "ALLOW_IDN": (
+        lambda: HostNameParser(allow_idn=False).parse("xn--bcher-kva.de"),
+        "the name holds an A-label or a U-label, which allow_idn refuses",
+    ),
+    "MIN_LENGTH": (
+        lambda: UriParser(min_length=5).parse("a:b"),
+        "the text is of fewer octets of UTF-8 than min_length",
+    ),
+    "MAX_LENGTH": (
+        lambda: UriParser(max_length=2).parse("a:b"),
+        "the text is of more octets of UTF-8 than max_length",
+    ),
+    "ALLOW_RELATIVE": (
+        lambda: UriParser(allow_relative=False).parse("/a"),
+        "the reference has no scheme, which allow_relative refuses",
+    ),
+    "SCHEMES": (
+        lambda: UriParser(schemes=["x"]).parse("a:b"),
+        "the scheme is none of the schemes",
+    ),
+    "ALLOW_FRAGMENT": (
+        lambda: IriParser(allow_fragment=False).parse("a#b"),
+        "the reference has a fragment, which allow_fragment refuses",
+    ),
+    "MAX_LEVEL": (
+        lambda: UriTemplateParser(max_level=1).parse("{+a}"),
+        "the template is of a level above max_level",
+    ),
+    "ALLOW_NO_PORT": (
+        lambda: HostPortParser(allow_no_port=False).parse("a"),
+        "the text has no port, which allow_no_port refuses",
+    ),
+    "MIN_PORT": (
+        lambda: HostPortParser(min_port=10).parse("a:5"),
+        "the port is below min_port",
+    ),
+    "MAX_PORT": (
+        lambda: HostPortParser(max_port=10).parse("a:50"),
+        "the port is above max_port",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONSTRAINTS))
+def test_every_constraint_message_is_compared_whole(name: str) -> None:
+    call, message = CONSTRAINTS[name]
+    error = _constraint(call)
+    assert error.constraint == name
+    assert str(error) == message
+    assert error.args == (message, name)
+
+
+def test_every_constraint_is_covered() -> None:
+    assert len(CONSTRAINTS) == 15
+    assert set(CONSTRAINTS) == set(get_args(Constraint))
+
+
+def test_an_expansion_refusal_says_what_the_variable_holds_and_where() -> None:
+    plain = UriTemplate.parse("{a:3}")
+    with pytest.raises(UriTemplateExpansionError) as prefix:
+        plain.expand({"a": ["x"]})
+    assert str(prefix.value) == (
+        "the variable at index 1 of the template is a list or a map with a prefix"
+    )
+    assert (prefix.value.reason, prefix.value.index) == ("PREFIX_OF_COMPOSITE", 1)
+    with pytest.raises(UriTemplateExpansionError) as lone:
+        plain.expand({"a": chr(0xD800)})
+    assert str(lone.value) == "the variable at index 1 of the template holds a lone surrogate"
+    assert (lone.value.reason, lone.value.index) == ("NOT_UNICODE", 1)
+    assert lone.value.args == (str(lone.value), "NOT_UNICODE", 1)
+
+
+def test_an_expansion_index_is_the_variables_after_its_operator() -> None:
+    template = UriTemplate.parse("x{+a:3}{?b,c:2}")
+    with pytest.raises(UriTemplateExpansionError) as first:
+        template.expand({"a": ["x"]})
+    assert first.value.index == 3
+    with pytest.raises(UriTemplateExpansionError) as second:
+        template.expand({"a": "x", "b": "1", "c": ["x"]})
+    assert second.value.index == 11
+
+
+OPTION_MESSAGES: dict[str, tuple[Callable[[], object], type[Exception], str]] = {
+    "min below 0": (lambda: UriParser(min_length=-1), ValueError, "min_length is below 0"),
+    "max below the floor": (
+        lambda: MailboxParser(allow_dot_atom_domain=True, max_length=0),
+        ValueError,
+        "max_length is below 1",
+    ),
+    "max above the bound": (
+        lambda: UriParser(max_length=65537),
+        ValueError,
+        "max_length is above 65536, the upper bound",
+    ),
+    "min above max": (
+        lambda: UriParser(min_length=5, max_length=2),
+        ValueError,
+        "min_length is above max_length, set or by default",
+    ),
+    "length without dot atoms": (
+        lambda: MailboxParser(max_length=5),
+        ValueError,
+        "min_length and max_length are options of allow_dot_atom_domain",
+    ),
+    "empty within": (
+        lambda: IPv4AddressParser(within=[]),
+        ValueError,
+        "within is empty, and admits nothing",
+    ),
+    "a text that is no network": (
+        lambda: IPv4AddressParser(within=["x"]),
+        ValueError,
+        "within holds a text that is no network of the family",
+    ),
+    "a network of the other family": (
+        lambda: IPv4AddressParser(within=[ip_network("::/0")]),
+        ValueError,
+        "within holds a network of the other family",
+    ),
+    "a length that is no int": (
+        lambda: UriParser(min_length="1"),  # type: ignore[arg-type]
+        TypeError,
+        "min_length must be an int, not str",
+    ),
+    "a flag that is no bool": (
+        lambda: UriParser(allow_relative=1),  # type: ignore[arg-type]
+        TypeError,
+        "allow_relative must be a bool, not int",
+    ),
+    "a scheme that is no str": (
+        lambda: UriParser(schemes=[1]),  # type: ignore[list-item]
+        TypeError,
+        "schemes holds a int, and no str",
+    ),
+    "one scheme as a str": (
+        lambda: UriParser(schemes="a"),
+        TypeError,
+        "schemes must be an iterable of str, not str",
+    ),
+    "a network of a zone": (
+        lambda: IPv6AddressParser(within=[ip_network("fe80::%eth0/64")]),
+        ValueError,
+        "a network with a zone identifier is no network of the library",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(OPTION_MESSAGES))
+def test_an_option_that_makes_no_parser_says_why(name: str) -> None:
+    call, kind, message = OPTION_MESSAGES[name]
+    with pytest.raises(kind) as raised:
+        call()
+    assert str(raised.value) == message
+    assert type(raised.value) is kind

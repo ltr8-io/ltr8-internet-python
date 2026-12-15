@@ -82,6 +82,11 @@ ignore = [
   "UP040",   # a Literal alias is a plain assignment, which a type checker and a subscript read alike
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# The tests name the code points that a rule is about, and ruff reads a written escape as the
+# character, which it finds like a Latin one.
+"tests/*" = ["RUF001"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
