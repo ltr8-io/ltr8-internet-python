@@ -196,6 +196,7 @@ ASCII is judged by the Unicode data of the host, and no limit of this library bo
 | URI Template | 1,366 to 2,731 distinct two-character names | 0.14 microseconds | 42.5 times the text |
 | Mailbox | local and domain dot atoms | 0.08 microseconds | 1.1 times the text |
 | Mailbox | an internationalized domain, read whole before `DOMAIN_TOO_LONG` | 2.1 microseconds | under 1 times the text |
+| `idna_character_violation` | one label of a joining letter, 50 transparent marks, a zero width non-joiner and 50 more, repeated | 1.8 microseconds | under 1 times the text |
 | `idna_character_violation` | one label of 80,000 characters of rule A.7 | 0.7 microseconds | under 1 times the text |
 | Address, network, EUI, Punycode | a long text | under 0.1 microseconds | under 1 times the text |
 

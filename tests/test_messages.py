@@ -4,20 +4,27 @@ of the suite, read as a range of a larger text that starts past 0, so that the i
 the whole text's start. No message quotes a character of the text: ``test_refusals.py`` holds that.
 """
 
+import ast
+import re
 from collections.abc import Callable
 from ipaddress import ip_network
+from pathlib import Path
 from typing import get_args
 
 import pytest
 
+import ltr8.internet as library
 from ltr8.internet import (
+    HostName,
     HostNameParser,
+    HostPort,
     HostPortParser,
     InternetConstraintError,
     InternetSyntaxError,
     IPv4AddressParser,
     IPv4NetworkParser,
     IPv6AddressParser,
+    IPv6NetworkParser,
     IriParser,
     MailboxParser,
     UriParser,
@@ -148,7 +155,7 @@ MESSAGES = {
     ): "the percent sign at index {} is not followed by two hexadecimal digits",
     ("ipv4", "UNEXPECTED_END"): "the text ends at index {}, and the address goes on",
     ("host", "NOT_IPV4"): "the text is no IPv4 address, as index {} shows",
-    ("ipv4", "OCTET_ABOVE_255"): "the digit at index {} makes the decimal octet above 255",
+    ("ipv4", "OCTET_ABOVE_255"): "the decimal octet is above 255, at index {}",
     ("ipv4", "LEADING_ZERO"): "the decimal octet that begins before index {} has a leading zero",
     ("ipv4", "OCTET_COUNT"): "the point at index {} follows the fourth decimal octet",
     ("host", "LABEL_CHARACTER"): "the character at index {} is no letter, digit or hyphen",
@@ -179,7 +186,7 @@ MESSAGES = {
     ("ipv6", "GROUP_TOO_LONG"): "the group has a fifth hexadecimal digit at index {}",
     ("ipv6", "OCTET_COUNT"): "the point at index {} follows the fourth decimal octet",
     ("ipv6", "LEADING_ZERO"): "the decimal octet that begins before index {} has a leading zero",
-    ("ipv6", "OCTET_ABOVE_255"): "the digit at index {} makes the decimal octet above 255",
+    ("ipv6", "OCTET_ABOVE_255"): "the decimal octet is above 255, at index {}",
     (
         "iri-reference",
         "PRIVATE_USE",
@@ -413,6 +420,66 @@ OPTION_MESSAGES: dict[str, tuple[Callable[[], object], type[Exception], str]] = 
         TypeError,
         "schemes must be an iterable of str, not str",
     ),
+    "min port above max port": (
+        lambda: HostPortParser(min_port=5, max_port=2),
+        ValueError,
+        "min_port is above max_port",
+    ),
+    "port above 65535": (
+        lambda: HostPortParser(min_port=70000),
+        ValueError,
+        "min_port is outside 0 to 65535",
+    ),
+    "a port of a value": (
+        lambda: HostPort(HostName.parse("a"), 70000),
+        ValueError,
+        "port is outside 0 to 65535",
+    ),
+    "min prefix above max prefix": (
+        lambda: IPv4NetworkParser(min_prefix=8, max_prefix=4),
+        ValueError,
+        "min_prefix is above max_prefix",
+    ),
+    "a prefix past the width of IPv4": (
+        lambda: IPv4NetworkParser(min_prefix=33),
+        ValueError,
+        "min_prefix is outside 0 to 32",
+    ),
+    "a prefix past the width of IPv6": (
+        lambda: IPv6NetworkParser(max_prefix=129),
+        ValueError,
+        "max_prefix is outside 0 to 128",
+    ),
+    "a level past 4": (
+        lambda: UriTemplateParser(max_level=5),
+        ValueError,
+        "max_level is outside 1 to 4",
+    ),
+    "a level of 0": (
+        lambda: UriTemplateParser(max_level=0),
+        ValueError,
+        "max_level is outside 1 to 4",
+    ),
+    "empty schemes": (
+        lambda: UriParser(schemes=[]),
+        ValueError,
+        "schemes is empty, and admits nothing",
+    ),
+    "networks that are no iterable": (
+        lambda: IPv4AddressParser(within=5),  # type: ignore[arg-type]
+        TypeError,
+        "within must be an iterable of networks, not int",
+    ),
+    "excluding that is no iterable": (
+        lambda: IPv4NetworkParser(excluding=None.__class__),  # type: ignore[arg-type]
+        TypeError,
+        "excluding must be an iterable of networks, not type",
+    ),
+    "a network that is no network": (
+        lambda: IPv4AddressParser(within=[5]),
+        TypeError,
+        "within holds a int, and no network",
+    ),
     "a network of a zone": (
         lambda: IPv6AddressParser(within=[ip_network("fe80::%eth0/64")]),
         ValueError,
@@ -428,3 +495,44 @@ def test_an_option_that_makes_no_parser_says_why(name: str) -> None:
         call()
     assert str(raised.value) == message
     assert type(raised.value) is kind
+
+
+def _option_templates() -> set[str]:
+    """The messages of every ``raise ValueError`` or ``TypeError`` of an option, in the source."""
+    found: set[str] = set()
+    for path in sorted(Path(library.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (
+                isinstance(node, ast.Raise)
+                and isinstance(node.exc, ast.Call)
+                and isinstance(node.exc.func, ast.Name)
+                and node.exc.func.id in ("ValueError", "TypeError")
+                and node.exc.args
+            ):
+                continue
+            argument = node.exc.args[0]
+            if isinstance(argument, ast.Constant):
+                template = str(argument.value)
+            elif isinstance(argument, ast.JoinedStr):
+                template = "".join(
+                    str(part.value) if isinstance(part, ast.Constant) else "{}"
+                    for part in argument.values
+                )
+            else:
+                continue
+            if re.search(
+                r"min_|max_|within|excluding|schemes"
+                r"|^\{\} (must be an? (int|bool|iterable)|holds|is)",
+                template,
+            ):
+                found.add(template)
+    return found
+
+
+def test_every_option_message_of_the_source_is_compared_whole() -> None:
+    templates = _option_templates()
+    assert len(templates) >= 14
+    compared = [message for _, _, message in OPTION_MESSAGES.values()]
+    for template in sorted(templates):
+        pattern = re.compile("^" + re.escape(template).replace(r"\{\}", r".+") + "$")
+        assert any(pattern.match(message) for message in compared), template

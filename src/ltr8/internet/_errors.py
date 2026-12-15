@@ -314,7 +314,7 @@ _ADDRESS: Mapping[str, str] = _table(
         "UNEXPECTED_CHARACTER": "the character at index {0} cannot stand there",
         "UNEXPECTED_END": "the text ends at index {0}, and the address goes on",
         "LEADING_ZERO": "the decimal octet that begins before index {0} has a leading zero",
-        "OCTET_ABOVE_255": "the digit at index {0} makes the decimal octet above 255",
+        "OCTET_ABOVE_255": "the decimal octet is above 255, at index {0}",
         "OCTET_COUNT": "the point at index {0} follows the fourth decimal octet",
         "GROUP_TOO_LONG": "the group has a fifth hexadecimal digit at index {0}",
         "GROUP_COUNT": "the part at index {0} has no room left in the address",

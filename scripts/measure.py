@@ -82,6 +82,11 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
             "name",
         ),
         "idna: A.7 one label": ("\u30fb" * n + "\u30a2", lib.idna_character_violation, "name"),
+        "idna: transparents around ZWNJ": (
+            ("\u0628" + "\u064b" * 50 + "\u200c" + "\u064b" * 50) * (n // 101) + "\u0628",
+            lib.idna_character_violation,
+            "name",
+        ),
         "idna: A.8 one label": (
             "\u0628" + "\u0660" * n + "\u06f0",
             lib.idna_character_violation,

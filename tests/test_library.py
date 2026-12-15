@@ -987,30 +987,30 @@ def test_the_writer_of_an_eui_takes_its_count_and_no_other() -> None:
 
 def test_a_contextual_rule_judges_the_character_before_or_after_as_rfc_5892_says() -> None:
     # A.5 and A.6 want a Hebrew letter before; A.4 a Greek letter after.
-    assert idna_character_violation("א׳") is None
-    assert idna_character_violation("א״") is None
-    assert idna_character_violation("׳א") == 0
-    assert idna_character_violation("״א") == 0
-    assert idna_character_violation("a׳") == 1
-    assert idna_character_violation("͵α") is None
-    assert idna_character_violation("α͵") == 1
-    assert idna_character_violation("͵") == 0
+    assert idna_character_violation("\u05d0\u05f3") is None
+    assert idna_character_violation("\u05d0\u05f4") is None
+    assert idna_character_violation("\u05f3\u05d0") == 0
+    assert idna_character_violation("\u05f4\u05d0") == 0
+    assert idna_character_violation("a\u05f3") == 1
+    assert idna_character_violation("\u0375\u03b1") is None
+    assert idna_character_violation("\u03b1\u0375") == 1
+    assert idna_character_violation("\u0375") == 0
     # A.3 wants an l on each side.
-    assert idna_character_violation("l·l") is None
-    assert idna_character_violation("l·a") == 1
-    assert idna_character_violation("a·l") == 1
+    assert idna_character_violation("l\u00b7l") is None
+    assert idna_character_violation("l\u00b7a") == 1
+    assert idna_character_violation("a\u00b7l") == 1
 
 
 def test_a_label_rule_of_the_whole_label_is_judged_once_for_the_label() -> None:
     # A.7 wants a Hiragana, Katakana or Han character in the label; A.8 and A.9 exclude each other.
-    assert idna_character_violation("・ア") is None
-    assert idna_character_violation("ア・") is None
-    assert idna_character_violation("a・") == 1
-    assert idna_character_violation("・・一") is None
-    assert idna_character_violation("ب٠") is None
-    assert idna_character_violation("ب۰") is None
-    assert idna_character_violation("٠۰") == 0
-    assert idna_character_violation("۰٠") == 0
+    assert idna_character_violation("\u30fb\u30a2") is None
+    assert idna_character_violation("\u30a2\u30fb") is None
+    assert idna_character_violation("a\u30fb") == 1
+    assert idna_character_violation("\u30fb\u30fb\u4e00") is None
+    assert idna_character_violation("\u0628\u0660") is None
+    assert idna_character_violation("\u0628\u06f0") is None
+    assert idna_character_violation("\u0660\u06f0") == 0
+    assert idna_character_violation("\u06f0\u0660") == 0
 
 
 def test_the_whole_label_rules_look_at_the_label_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1024,11 +1024,11 @@ def test_the_whole_label_rules_look_at_the_label_once(monkeypatch: pytest.Monkey
     monkeypatch.setattr("ltr8.internet._idna.script_of", counting)
     for size in (100, 800):
         calls = 0
-        assert idna_character_violation("・" * size + "ア") is None
+        assert idna_character_violation("\u30fb" * size + "\u30a2") is None
         assert calls <= size + 1
     for size in (100, 800):
         calls = 0
-        assert idna_character_violation("・" * size) == 0
+        assert idna_character_violation("\u30fb" * size) == 0
         assert calls <= size + 1
 
 
@@ -1043,7 +1043,7 @@ def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
 def test_a_length_of_three_octets_a_character_is_not_judged_by_a_shortcut() -> None:
     # U+20000 is four octets of UTF-8, and U+0800 three: the minimum counts each as it is.
     four = "\U00020000" * 3
-    three = "ࠀ" * 4
+    three = "\u0800" * 4
     assert IriParser(min_length=12).is_valid(four)
     assert not IriParser(min_length=13).is_valid(four)
     assert IriParser(min_length=12).is_valid(three)
