@@ -604,7 +604,7 @@ def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
         assert error.__cause__ is None or isinstance(error.__cause__, InternetSyntaxError)
         assert isinstance(error, ValueError)
     for written in (marker * 100, marker + "\ud800"):
-        with pytest.raises(ValueError, match=r"too long|lone surrogate") as writing:
+        with pytest.raises(ValueError, match=r"longer than 256|lone surrogate") as writing:
             library.encode_punycode(written)
         assert not any(character in str(writing.value) for character in marker)
         assert writing.value.__context__ is None
@@ -780,9 +780,14 @@ def test_punycode_is_of_256_code_points_at_one_under_and_one_over(character: str
     with pytest.raises(library.PunycodeSyntaxError) as past:
         library.decode_punycode("a" + character * 257 + "b", 1, 258)
     assert past.value.reason == "TOO_LONG"
-    assert library.encode_punycode(character * 100).startswith("")
-    with pytest.raises(ValueError, match="too long"):
+    written = library.encode_punycode(character * 100)
+    assert library.decode_punycode(written) == character * 100
+    # More than 256 code points: refused for the text, and its message states the limit.
+    with pytest.raises(ValueError, match="the text is longer than 256 code points"):
         library.encode_punycode(character * 257)
+    # Fewer, whose Punycode passes 256: refused for the Punycode.
+    with pytest.raises(ValueError, match="the Punycode is longer than 256 code points"):
+        library.encode_punycode(character * 256)
 
 
 def test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged(
