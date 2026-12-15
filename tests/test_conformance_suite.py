@@ -1,0 +1,1217 @@
+"""
+The project's conformance suite, the hub's ``conformance/cases/`` at the commit ``SUITE_PIN`` names,
+which ``scripts/fetch-suite.sh`` brings into ``.suite/``.
+
+``run_suite`` asks every case of a suite of the library and reports what it asked and what failed.
+The test of the real suite and the tests that plant a wrong answer both go through it. A suite that
+is not fetched, or is of another commit, fails. ``LTR8_HUB_INTERNET`` names a checkout of the hub to
+read in place of ``.suite/``, so that a change of the suite is tried before the pin moves, and a
+copy with wrong answers planted in it is shown to fail.
+"""
+
+import ast
+import os
+import re
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from functools import cache
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ltr8.internet import (
+    AddressConstraintError,
+    AddressSyntaxError,
+    EuiSyntaxError,
+    HostName,
+    HostNameConstraintError,
+    HostNameParser,
+    HostPort,
+    HostPortConstraintError,
+    HostPortParser,
+    HostPortSyntaxError,
+    HostSyntaxError,
+    InternetConstraintError,
+    InternetSyntaxError,
+    IPv4AddressParser,
+    IPv4NetworkParser,
+    IPv6AddressParser,
+    IPv6NetworkParser,
+    Iri,
+    IriConstraintError,
+    IriParser,
+    IriSyntaxError,
+    Mailbox,
+    MailboxConstraintError,
+    MailboxParser,
+    MailboxSyntaxError,
+    NetworkConstraintError,
+    NetworkSyntaxError,
+    PunycodeSyntaxError,
+    UriParser,
+    UriTemplate,
+    UriTemplateConstraintError,
+    UriTemplateExpansionError,
+    UriTemplateParser,
+    UriTemplateSyntaxError,
+    address_text,
+    decode_punycode,
+    encode_punycode,
+    eui48_text,
+    eui64_text,
+    host_text,
+    is_eui48,
+    is_eui64,
+    is_host,
+    is_ipv4,
+    is_ipv4_network,
+    is_ipv6,
+    is_ipv6_network,
+    is_iri,
+    is_uri,
+    network_text,
+    parse_eui48,
+    parse_eui64,
+    parse_host,
+    parse_ipv4,
+    parse_ipv4_network,
+    parse_ipv6,
+    parse_ipv6_network,
+    parse_iri,
+    parse_uri,
+    try_decode_punycode,
+    try_parse_eui48,
+    try_parse_eui64,
+    try_parse_host,
+    try_parse_ipv4,
+    try_parse_ipv4_network,
+    try_parse_ipv6,
+    try_parse_ipv6_network,
+    try_parse_iri,
+    try_parse_uri,
+)
+from tests import LONE
+from tests.suite_reader import (
+    Accepted,
+    Broken,
+    Case,
+    Family,
+    Format,
+    NoParser,
+    Refused,
+    Shape,
+    Written,
+    read_suite,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# The cases of each file at the commit pinned, from the hub's table of the families, so that a
+# moved pin shows what it brings.
+FAMILIES = {
+    "address-options.json": 164,
+    "choice-eui-colon.json": 12,
+    "choice-host-name.json": 56,
+    "choice-host-port.json": 19,
+    "choice-host.json": 12,
+    "choice-ipv6-mixed.json": 10,
+    "choice-length-limit.json": 331,
+    "choice-mailbox.json": 60,
+    "cidr-options.json": 185,
+    "cidr-written.json": 11,
+    "cidr.json": 159,
+    "eui-written.json": 14,
+    "eui.json": 225,
+    "host-name-idna.json": 517,
+    "host-name-ldh.json": 160,
+    "host-patterns.json": 521,
+    "host-port-options.json": 186,
+    "host-port.json": 188,
+    "host.json": 115,
+    "ipv4.json": 208,
+    "ipv6-written.json": 98,
+    "ipv6.json": 216,
+    "iri-characters.json": 410,
+    "mailbox-options.json": 292,
+    "mailbox.json": 160,
+    "module-tables.json": 53,
+    "octets.json": 1463,
+    "punycode.json": 183,
+    "reference-options.json": 163,
+    "reference-structure.json": 214,
+    "rfc3492.json": 44,
+    "rfc3986.json": 140,
+    "rfc3987.json": 32,
+    "rfc6570.json": 303,
+    "sampled.json": 165,
+    "uri-characters.json": 293,
+    "uri-template-expansion.json": 428,
+    "uri-template-options.json": 92,
+    "uri-template.json": 550,
+    "uritemplate-test.json": 145,
+}
+TOTAL = 8_597
+# What the hub's README lists under The capabilities, by the number of cases that mark each.
+CAPABILITIES = {
+    "octets": 1_511,
+    "lone_surrogates": 114,
+    "PREFIX_OF_COMPOSITE": 20,
+    "TOO_LONG": 8,
+    "NOT_UNICODE": 5,
+}
+# The port reads a ``str`` alone, and a ``bytes`` text is a ``TypeError``: it lacks ``octets``. A
+# ``str`` holds a lone surrogate, so it asks those; its values hold every other value the suite
+# states, so it asks the cases of ``TOO_LONG``, ``PREFIX_OF_COMPOSITE``, ``NOT_UNICODE`` and a
+# network of the other family.
+DECLARED: frozenset[str] = frozenset({"octets"})
+SKIPPED = {"octets": 1_511}
+# The cases that state an option below 0, which an unsigned integer could not hold. This port holds
+# them, and refuses each.
+BELOW_ZERO = {
+    "choice-length-limit.uri-reference.refused.1",
+    "choice-length-limit.uri-reference.refused.2",
+    "choice-length-limit.iri-reference.refused.1",
+    "choice-length-limit.iri-reference.refused.2",
+    "choice-length-limit.uri-template.refused.1",
+    "choice-length-limit.uri-template.refused.2",
+    "choice-length-limit.mailbox.refused.1",
+    "choice-length-limit.mailbox.refused.2",
+    "cidr-options.cidr4.refused.1",
+    "cidr-options.cidr4.refused.2",
+    "cidr-options.cidr6.refused.1",
+    "cidr-options.cidr6.refused.2",
+    "host-port-options.refused.1",
+    "host-port-options.refused.3",
+    "uri-template-options.refused.1",
+}
+FORMATS_OF_THE_SUITE = {
+    "host-name": 1_179,
+    "iri-reference": 962,
+    "mailbox": 962,
+    "uri-template": 954,
+    "uri-reference": 891,
+    "uri-template-expansion": 667,
+    "host-port": 536,
+    "ipv6": 507,
+    "ipv4": 412,
+    "host": 270,
+    "eui48": 257,
+    "eui64": 214,
+    "cidr4": 204,
+    "punycode": 196,
+    "cidr6": 155,
+    "cidr4-network": 142,
+    "cidr6-network": 89,
+}
+# The cases that read a text to a value and write it, by format, and the cases that write a value.
+ACCEPTED = {
+    "ipv4": 82,
+    "ipv6": 139,
+    "eui48": 17,
+    "eui64": 12,
+    "host-name": 280,
+    "host": 72,
+    "cidr4-network": 42,
+    "cidr4": 64,
+    "cidr6-network": 22,
+    "cidr6": 23,
+    "host-port": 179,
+    "punycode": 94,
+}
+VALUES_WRITTEN = 833
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and not any(0xD800 <= ord(c) < 0xE000 for c in value)
+
+
+def _hex(size: int) -> Shape:
+    return lambda value: (
+        isinstance(value, str) and re.fullmatch(f"[0-9a-f]{{{size}}}", value) is not None
+    )
+
+
+def _is_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def _bool(value: Any) -> bool:
+    return type(value) is bool
+
+
+def _fields(required: set[str], optional: set[str], **kinds: Shape) -> Shape:
+    def shape(value: Any) -> bool:
+        return (
+            isinstance(value, dict)
+            and required <= value.keys() <= required | optional
+            and all(kinds[name](item) for name, item in value.items())
+        )
+
+    return shape
+
+
+def _networks(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+_ADDRESS = _fields({"address", "prefix_length"}, set(), address=_text, prefix_length=_is_int)
+
+
+def _host_value(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if value.get("kind") == "name":
+        return _fields({"kind", "ascii", "unicode"}, set(), kind=_text, ascii=_text, unicode=_text)(
+            value
+        )
+    return _fields({"kind", "octets"}, set(), kind=_text, octets=_text)(value)
+
+
+_REFERENCE = _fields(
+    {"path", "relative"},
+    {"scheme", "userinfo", "host", "host_kind", "port", "query", "fragment"},
+    path=_text,
+    relative=_bool,
+    scheme=_text,
+    userinfo=_text,
+    host=_text,
+    host_kind=_text,
+    port=_text,
+    query=_text,
+    fragment=_text,
+)
+_ADDRESS_REASONS = {
+    "UNEXPECTED_CHARACTER": True,
+    "UNEXPECTED_END": True,
+    "LEADING_ZERO": True,
+    "OCTET_ABOVE_255": True,
+    "OCTET_COUNT": True,
+    "GROUP_TOO_LONG": True,
+    "GROUP_COUNT": True,
+    "SECOND_COMPRESSION": True,
+}
+_NETWORK_REASONS = {
+    "SLASH": True,
+    "PREFIX_LENGTH": True,
+    "PREFIX_ABOVE_WIDTH": True,
+    "ADDRESS": True,
+}
+_HOST_REASONS = {
+    "EMPTY": True,
+    "PERCENT_ENCODED": True,
+    "TRAILING_DOT": True,
+    "EMPTY_LABEL": True,
+    "NOT_AN_A_LABEL": True,
+    "LABEL_CHARACTER": True,
+    "LABEL_HYPHEN": True,
+    "RESERVED_HYPHENS": True,
+    "NOT_NFC": True,
+    "LEADING_COMBINING_MARK": True,
+    "CHARACTER_NOT_PERMITTED": True,
+    "LABEL_TOO_LONG": True,
+    "LAST_LABEL_DIGIT": True,
+    "BIDI_RULE": True,
+    "NAME_TOO_LONG": False,
+    "ZONE_IDENTIFIER": True,
+    "NOT_IPV6": True,
+    "NOT_IPV4": True,
+}
+_LENGTHS: dict[str, Shape] = {"min_length": _is_int, "max_length": _is_int}
+_VALUE_OPTIONS = frozenset(
+    {
+        "within",
+        "excluding",
+        "min_prefix",
+        "max_prefix",
+        "zero_host_bits",
+        "allow_idn",
+        "allow_no_port",
+        "min_port",
+        "max_port",
+        "allow_relative",
+        "schemes",
+        "allow_fragment",
+        "max_level",
+    }
+)
+_LISTS: dict[str, Shape] = {"within": _networks, "excluding": _networks}
+
+
+def _format(
+    value: Shape,
+    options: Mapping[str, Shape],
+    reasons: Mapping[str, bool],
+    *,
+    constraints: frozenset[str] = frozenset(),
+    defaults: frozenset[str] = frozenset(),
+    reads: bool = True,
+    writes: bool = True,
+) -> Format:
+    return Format(
+        value, options, reasons, constraints | frozenset(options), defaults, reads, writes
+    )
+
+
+FORMATS = {
+    "ipv4": _format(_hex(8), _LISTS, _ADDRESS_REASONS),
+    "ipv6": _format(_hex(32), _LISTS, _ADDRESS_REASONS),
+    "cidr4": _format(_ADDRESS, {}, _NETWORK_REASONS),
+    "cidr6": _format(_ADDRESS, {}, _NETWORK_REASONS),
+    "cidr4-network": _format(
+        _ADDRESS,
+        {"min_prefix": _is_int, "max_prefix": _is_int} | _LISTS,
+        _NETWORK_REASONS,
+        constraints=frozenset({"zero_host_bits"}),
+        defaults=frozenset({"zero_host_bits"}),
+    ),
+    "cidr6-network": _format(
+        _ADDRESS,
+        {"min_prefix": _is_int, "max_prefix": _is_int} | _LISTS,
+        _NETWORK_REASONS,
+        constraints=frozenset({"zero_host_bits"}),
+        defaults=frozenset({"zero_host_bits"}),
+    ),
+    "eui48": _format(_hex(12), {}, {"DIGIT": True, "SEPARATOR": True, "LENGTH": True}),
+    "eui64": _format(_hex(16), {}, {"DIGIT": True, "SEPARATOR": True, "LENGTH": True}),
+    "host-name": _format(
+        _fields({"ascii", "unicode"}, set(), ascii=_text, unicode=_text),
+        {"allow_idn": _bool},
+        _HOST_REASONS,
+    ),
+    "host": _format(_host_value, {}, _HOST_REASONS),
+    "host-port": _format(
+        _fields({"host"}, {"port"}, host=_host_value, port=_is_int),
+        {"allow_idn": _bool, "allow_no_port": _bool, "min_port": _is_int, "max_port": _is_int},
+        {
+            "UNCLOSED_IP_LITERAL": True,
+            "AFTER_IP_LITERAL": True,
+            "UNBRACKETED_IPV6": True,
+            "HOST": True,
+            "HOST_TOO_LONG": False,
+            "PORT": True,
+            "PORT_RANGE": True,
+        },
+    ),
+    "mailbox": _format(
+        _fields({"local_part", "domain"}, set(), local_part=_text, domain=_text),
+        {"allow_dot_atom_domain": _bool, "allow_internationalized": _bool} | _LENGTHS,
+        {
+            "MISSING_AT": True,
+            "SECOND_AT": True,
+            "EMPTY_LOCAL_PART": True,
+            "EMPTY_DOMAIN": True,
+            "EMPTY_ATOM": True,
+            "CHARACTER": True,
+            "LOCAL_PART_TOO_LONG": False,
+            "DOMAIN": True,
+            "DOMAIN_TOO_LONG": False,
+        },
+        defaults=frozenset({"max_length"}),
+        writes=False,
+    ),
+    "uri-reference": _format(
+        _REFERENCE,
+        {"schemes": _networks, "allow_relative": _bool, "allow_fragment": _bool} | _LENGTHS,
+        {
+            "NON_ASCII": True,
+            "CHARACTER": True,
+            "PERCENT_ENCODING": True,
+            "UNCLOSED_IP_LITERAL": True,
+            "AFTER_IP_LITERAL": True,
+            "IPV6_ADDRESS": True,
+            "IP_FUTURE": True,
+            "PORT": True,
+            "COLON_IN_FIRST_SEGMENT": True,
+        },
+        defaults=frozenset({"max_length"}),
+        writes=False,
+    ),
+    "iri-reference": _format(
+        _REFERENCE,
+        {"schemes": _networks, "allow_relative": _bool, "allow_fragment": _bool} | _LENGTHS,
+        {
+            "CHARACTER": True,
+            "PERCENT_ENCODING": True,
+            "PRIVATE_USE": True,
+            "NOT_UCSCHAR": True,
+            "UNCLOSED_IP_LITERAL": True,
+            "AFTER_IP_LITERAL": True,
+            "IPV6_ADDRESS": True,
+            "IP_FUTURE": True,
+            "PORT": True,
+            "COLON_IN_FIRST_SEGMENT": True,
+        },
+        defaults=frozenset({"max_length"}),
+        writes=False,
+    ),
+    "uri-template": _format(
+        _fields(
+            {"level", "variables"},
+            set(),
+            level=_is_int,
+            variables=lambda value: isinstance(value, list) and all(map(_text, value)),
+        ),
+        {"max_level": _is_int} | _LENGTHS,
+        {
+            "LITERAL": True,
+            "NOT_UCSCHAR": True,
+            "PERCENT_ENCODING": True,
+            "UNCLOSED_EXPRESSION": True,
+            "RESERVED_OPERATOR": True,
+            "VARIABLE_NAME": True,
+            "MODIFIER": True,
+        },
+        defaults=frozenset({"max_length"}),
+        writes=False,
+    ),
+    "uri-template-expansion": _format(
+        _fields(
+            {"template", "variables"},
+            set(),
+            template=_text,
+            variables=lambda value: isinstance(value, dict),
+        ),
+        {},
+        {"PREFIX_OF_COMPOSITE": False, "NOT_UNICODE": False},
+        reads=False,
+    ),
+    "punycode": _format(
+        _text,
+        {},
+        {"DIGIT": True, "TRUNCATED": True, "NOT_BASIC": True, "OVERFLOW": True}
+        | {"CODE_POINT": True, "TOO_LONG": True},
+    ),
+}
+
+# What the library answers, as the suite states it.
+
+Read = Callable[..., Any]
+_ERRORS: dict[str, tuple[type[InternetSyntaxError[Any]], type[InternetConstraintError] | None]] = {
+    "ipv4": (AddressSyntaxError, AddressConstraintError),
+    "ipv6": (AddressSyntaxError, AddressConstraintError),
+    "cidr4": (NetworkSyntaxError, NetworkConstraintError),
+    "cidr6": (NetworkSyntaxError, NetworkConstraintError),
+    "cidr4-network": (NetworkSyntaxError, NetworkConstraintError),
+    "cidr6-network": (NetworkSyntaxError, NetworkConstraintError),
+    "eui48": (EuiSyntaxError, None),
+    "eui64": (EuiSyntaxError, None),
+    "host-name": (HostSyntaxError, HostNameConstraintError),
+    "host": (HostSyntaxError, None),
+    "host-port": (HostPortSyntaxError, HostPortConstraintError),
+    "mailbox": (MailboxSyntaxError, MailboxConstraintError),
+    "uri-reference": (IriSyntaxError, IriConstraintError),
+    "iri-reference": (IriSyntaxError, IriConstraintError),
+    "uri-template": (UriTemplateSyntaxError, UriTemplateConstraintError),
+    "punycode": (PunycodeSyntaxError, None),
+}
+# The plain reads of each format: raising, answering None, and whether. A format with none is read
+# by its parser alone: a network that holds no host bits is the parser's value.
+_PLAIN: dict[str, tuple[Read, Read, Read]] = {
+    "ipv4": (parse_ipv4, try_parse_ipv4, is_ipv4),
+    "ipv6": (parse_ipv6, try_parse_ipv6, is_ipv6),
+    "cidr4": (parse_ipv4_network, try_parse_ipv4_network, is_ipv4_network),
+    "cidr6": (parse_ipv6_network, try_parse_ipv6_network, is_ipv6_network),
+    "eui48": (parse_eui48, try_parse_eui48, is_eui48),
+    "eui64": (parse_eui64, try_parse_eui64, is_eui64),
+    "host-name": (HostName.parse, HostName.try_parse, HostName.is_valid),
+    "host": (parse_host, try_parse_host, is_host),
+    "host-port": (HostPort.parse, HostPort.try_parse, HostPort.is_valid),
+    "mailbox": (Mailbox.parse, Mailbox.try_parse, Mailbox.is_valid),
+    "uri-reference": (parse_uri, try_parse_uri, is_uri),
+    "iri-reference": (parse_iri, try_parse_iri, is_iri),
+    "uri-template": (UriTemplate.parse, UriTemplate.try_parse, UriTemplate.is_valid),
+    "punycode": (
+        decode_punycode,
+        try_decode_punycode,
+        lambda text, pos, endpos: try_decode_punycode(text, pos, endpos) is not None,
+    ),
+}
+_PARSERS: dict[str, Any] = {
+    "ipv4": IPv4AddressParser,
+    "ipv6": IPv6AddressParser,
+    "cidr4-network": IPv4NetworkParser,
+    "cidr6-network": IPv6NetworkParser,
+    "host-name": HostNameParser,
+    "host-port": HostPortParser,
+    "mailbox": MailboxParser,
+    "uri-reference": UriParser,
+    "iri-reference": IriParser,
+    "uri-template": UriTemplateParser,
+}
+# What a value that a parser judges is read as when its options on the value are left out.
+_VALUE_READ: dict[str, Read] = {
+    "cidr4-network": try_parse_ipv4_network,
+    "cidr6-network": try_parse_ipv6_network,
+}
+
+
+def options_of(case: Case, *, without: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The options of the case as the library takes them."""
+    return {name: option for name, option in case.options.items() if name not in without}
+
+
+def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
+    """
+    Each read the library has for the case's format, made with its options: its name, the read that
+    raises, the one that answers None, and the one that answers whether. A case that sets no option
+    is asked of the plain reads and of a parser made with none.
+    """
+    if not case.options and case.format in _PLAIN:
+        read, attempt, valid = _PLAIN[case.format]
+        yield getattr(read, "__qualname__", "read"), read, attempt, valid
+    if case.format in _PARSERS:
+        parser = _PARSERS[case.format](**options_of(case))
+        yield f"{type(parser).__name__}.parse", parser.parse, parser.try_parse, parser.is_valid
+
+
+# A case is asked of its text alone, and of its text in a larger one whose characters on either side
+# would change the answer if they were read, and whose length in UTF-8 is not its length.
+_BEFORE = '\U000000e9/*;a="'
+_AFTER = f'";b=\U0001f600{LONE}/'
+
+# How many cases were asked the writer, for the test that counts them.
+WRITTEN: Counter[str] = Counter()
+
+
+def host_value(host: Any) -> dict[str, Any]:
+    """A host as the suite states it."""
+    if isinstance(host, HostName):
+        return {"kind": "name", "ascii": host.ascii, "unicode": host.unicode}
+    if isinstance(host, IPv4Address):
+        return {"kind": "ipv4", "octets": host.packed.hex()}
+    if isinstance(host, IPv6Address):
+        return {"kind": "ipv6", "octets": host.packed.hex()}
+    raise AssertionError(f"{host!r} is no host")
+
+
+def value_of(fmt: str, value: Any) -> Any:
+    """What a read answered, as the suite states a value."""
+    expected: type | tuple[type, ...]
+    match fmt:
+        case "ipv4" | "ipv6":
+            expected = IPv4Address if fmt == "ipv4" else IPv6Address
+            assert type(value) is expected
+            return value.packed.hex()
+        case "cidr4" | "cidr6":
+            assert type(value) is (IPv4Interface if fmt == "cidr4" else IPv6Interface)
+            return {"address": value.ip.packed.hex(), "prefix_length": value.network.prefixlen}
+        case "cidr4-network" | "cidr6-network":
+            assert type(value) is (IPv4Network if fmt == "cidr4-network" else IPv6Network)
+            return {
+                "address": value.network_address.packed.hex(),
+                "prefix_length": value.prefixlen,
+            }
+        case "eui48" | "eui64":
+            assert type(value) is bytes
+            return value.hex()
+        case "host-name":
+            assert type(value) is HostName
+            return {"ascii": value.ascii, "unicode": value.unicode}
+        case "host":
+            return host_value(value)
+        case "host-port":
+            assert type(value) is HostPort
+            stated: dict[str, Any] = {"host": host_value(value.host)}
+            if value.port is not None:
+                stated["port"] = value.port
+            return stated
+        case "mailbox":
+            assert type(value) is Mailbox
+            return {"local_part": value.local_part, "domain": value.domain}
+        case "uri-reference" | "iri-reference":
+            assert type(value) is Iri
+            stated = {"path": value.path, "relative": value.is_relative}
+            for name in ("scheme", "userinfo", "host", "host_kind", "port", "query", "fragment"):
+                if getattr(value, name) is not None:
+                    stated[name] = getattr(value, name)
+            return stated
+        case "uri-template":
+            assert type(value) is UriTemplate
+            return {"level": value.level, "variables": list(value.variables)}
+        case "punycode":
+            assert type(value) is str
+            return value
+    raise AssertionError(f"no value of {fmt}")
+
+
+def _written(fmt: str, value: Any) -> str:
+    """The text that the library writes for a value that a read answered."""
+    match fmt:
+        case "ipv4" | "ipv6":
+            return address_text(value)
+        case "cidr4" | "cidr6" | "cidr4-network" | "cidr6-network":
+            return network_text(value)
+        case "eui48":
+            return eui48_text(value)
+        case "eui64":
+            return eui64_text(value)
+        case "host-name":
+            return str(value)
+        case "host":
+            return host_text(value)
+        case "host-port":
+            return str(value)
+        case "punycode":
+            return encode_punycode(value)
+    raise AssertionError(f"no writer of {fmt}")
+
+
+def judge(case: Case) -> list[str]:
+    """What the library answers that the case does not state, a line for each entry point."""
+    if isinstance(case.outcome, NoParser):
+        try:
+            _PARSERS[case.format](**options_of(case))
+        except ValueError:
+            return []
+        except Exception as error:  # whatever else is raised fails the case, and not the run
+            return [f"options: the options raise {error!r}, and not a ValueError"]
+        return ["options: the options make a parser"]
+    if case.value is not None:
+        return _judge_written_value(case)
+    if case.text is None:
+        raise AssertionError(f"{case.id} has no text")
+    text = case.text
+    failures: list[str] = []
+    wanted = _expected(case, 0)
+    for name, read, attempt, valid in _reads(case):
+        answer = _answer(case.format, read, text, 0, len(text))
+        if answer != wanted:
+            failures.append(f"read: {name}: {answer}, and not {wanted}")
+        larger = _BEFORE + text + _AFTER
+        start = len(_BEFORE)
+        expected = _expected(case, start)
+        answer = _answer(case.format, read, larger, start, start + len(text))
+        if answer != expected:
+            failures.append(f"range: {name} in a larger text: {answer}, and not {expected}")
+        tried = _answer(case.format, attempt, text, 0, len(text), raising=False)
+        if tried != (wanted if wanted[0] == "read" else ("read", None)):
+            failures.append(f"try: {name}, the read that answers None: {tried}")
+        if valid(text, 0, len(text)) is not (wanted[0] == "read"):
+            failures.append(f"valid: is_valid of {name}: {wanted[0] != 'read'}")
+    failures += _judge_violation(case)
+    if isinstance(case.outcome, Accepted):
+        failures += _judge_accepted(case, case.outcome)
+    return failures
+
+
+def _judge_written_value(case: Case) -> list[str]:
+    """A case of a value: the library writes it, or refuses to."""
+    WRITTEN[case.id] += 1
+    assert case.value is not None
+    try:
+        written = _write_value(case.format, case.value)
+    except (ValueError, UriTemplateExpansionError) as error:
+        if isinstance(case.outcome, Refused):
+            reason = getattr(error, "reason", "TOO_LONG")
+            return [] if reason == case.outcome.reason else [f"value: refused for {reason}"]
+        return [f"value: refused: {error!r}"]
+    if not isinstance(case.outcome, Written):
+        return [f"value: written {written!a}, and not refused"]
+    if written != case.outcome.text:
+        return [f"value: {written!a}, and not {case.outcome.text!a}"]
+    return []
+
+
+def _write_value(fmt: str, value: Any) -> str:
+    match fmt:
+        case "ipv4":
+            return address_text(IPv4Address(bytes.fromhex(value)))
+        case "ipv6":
+            return address_text(IPv6Address(bytes.fromhex(value)))
+        case "cidr4":
+            octets = bytes.fromhex(value["address"])
+            return network_text(IPv4Interface((int.from_bytes(octets), value["prefix_length"])))
+        case "cidr6":
+            octets = bytes.fromhex(value["address"])
+            return network_text(IPv6Interface((int.from_bytes(octets), value["prefix_length"])))
+        case "eui48":
+            return eui48_text(bytes.fromhex(value))
+        case "eui64":
+            return eui64_text(bytes.fromhex(value))
+        case "punycode":
+            return encode_punycode(value)
+        case "uri-template-expansion":
+            return UriTemplate.parse(value["template"]).expand(_variables(value["variables"]))
+    raise AssertionError(f"no value of {fmt}")
+
+
+def _text_of(stated: Any) -> str:
+    """A text of the suite: a string, or an array of code points where it holds a lone surrogate."""
+    return stated if isinstance(stated, str) else "".join(map(chr, stated))
+
+
+def _is_text(stated: Any) -> bool:
+    # An array of code points holds a lone surrogate, and so is not empty: ``[]`` is an empty list.
+    return isinstance(stated, str) or (
+        len(stated) > 0 and all(type(item) is int for item in stated)
+    )
+
+
+def _variables(stated: dict[str, Any]) -> dict[str, Any]:
+    """The variables as the library takes them: a map is a mapping, in the order it is stated."""
+    made: dict[str, Any] = {}
+    for name, value in stated.items():
+        if _is_text(value):
+            made[name] = _text_of(value)
+        elif all(_is_text(item) for item in value):
+            made[name] = [_text_of(item) for item in value]
+        else:
+            made[name] = {_text_of(key): _text_of(item) for key, item in value}
+    return made
+
+
+def _judge_violation(case: Case) -> list[str]:
+    """The judgement of the value by the options: it names what the case does, or nothing."""
+    assert case.text is not None
+    if case.format not in _PARSERS:
+        return []
+    if isinstance(case.outcome, Broken) and case.outcome.constraint not in _VALUE_OPTIONS:
+        # A length is of a text, and no value is judged.
+        return []
+    if isinstance(case.outcome, Refused):
+        return []
+    parser = _PARSERS[case.format](**options_of(case))
+    reader = _VALUE_READ.get(case.format)
+    if reader is None:
+        reader = _PARSERS[case.format](**options_of(case, without=_VALUE_OPTIONS)).try_parse
+    value = reader(case.text)
+    if value is None:
+        return ["violation: the text is not read without the options on the value"]
+    broken = parser.violation(value)
+    wanted = case.outcome.constraint.upper() if isinstance(case.outcome, Broken) else None
+    return [] if broken == wanted else [f"violation: {broken!r}, and not {wanted!r}"]
+
+
+def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
+    assert case.text is not None
+    if case.format not in FORMATS or not FORMATS[case.format].writes:
+        return []
+    WRITTEN[case.id] += 1
+    if case.format in _PARSERS:
+        value = _PARSERS[case.format](**options_of(case)).try_parse(case.text)
+    else:
+        value = _PLAIN[case.format][1](case.text)
+    if value is None:
+        return ["written: the text is not read"]
+    failures = []
+    written = _written(case.format, value)
+    if written != accepted.written:
+        failures.append(f"written: {written!a}, and not {accepted.written!a}")
+    # The text written is read again, with no option, and is the same, with one hash.
+    plain = _PLAIN.get(case.format) or _PLAIN[case.format.removesuffix("-network")]
+    try:
+        reread = plain[0](accepted.written or "")
+    except ValueError:
+        return [*failures, "again: the written text is not read"]
+    again = value_of(case.format, reread) if case.format not in _VALUE_READ else None
+    if again is not None and again != value_of(case.format, value):
+        failures.append(f"again: the written text is read as {reread!r}")
+    return failures
+
+
+def _expected(case: Case, start: int) -> tuple[object, ...]:
+    match case.outcome:
+        case Refused(reason, index):
+            return ("refused", reason, None if index is None else index + start)
+        case Broken(constraint):
+            # The suite names the option as the port takes it, and the port names it as a reason is.
+            return ("broken", constraint.upper())
+        case Accepted(value):
+            return ("read", _frozen(value))
+    raise AssertionError(f"{case.id} states no answer to a read")
+
+
+def _frozen(value: Any) -> Any:
+    if isinstance(value, dict):
+        return tuple(sorted((name, _frozen(item)) for name, item in value.items()))
+    if isinstance(value, list):
+        return tuple(_frozen(item) for item in value)
+    return value
+
+
+def _answer(
+    fmt: str, read: Read, text: str, pos: int, endpos: int, *, raising: bool = True
+) -> tuple[object, ...]:
+    syntax, constraint = _ERRORS[fmt]
+    try:
+        answer = read(text, pos, endpos)
+    except InternetSyntaxError as error:
+        if type(error) is not syntax:
+            return ("raised", f"{type(error).__name__} is no {syntax.__name__}")
+        return ("refused", error.reason, error.index)
+    except InternetConstraintError as error:
+        if type(error) is not constraint:
+            return ("raised", f"{type(error).__name__} is no {constraint}")
+        return ("broken", error.constraint)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        return ("raised", repr(error))
+    if answer is None and not raising:
+        return ("read", None)
+    if isinstance(answer, bool):
+        return ("read", None) if not answer else ("valid",)
+    try:
+        return ("read", _frozen(value_of(fmt, answer)))
+    except AssertionError as error:
+        return ("raised", f"{type(answer).__name__} is of the wrong type: {error}")
+
+
+# The suite, run once.
+
+
+@dataclass
+class Report:
+    """What ``run_suite`` asked of a suite, and what it found."""
+
+    files: int = 0
+    cases: int = 0
+    run: int = 0
+    skipped: Counter[str] = field(default_factory=Counter)
+    # The failures of each case that failed, by its id, and the faults of the suite.
+    failed: dict[str, list[str]] = field(default_factory=dict)
+    faults: list[str] = field(default_factory=list)
+    by_file: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def passed(self) -> int:
+        return self.run - len(self.failed)
+
+
+def run_suite(suite: Mapping[str, Family], declared: frozenset[str] = DECLARED) -> Report:
+    """Asks every case of the suite that is not skipped, and reports. It raises nothing."""
+    report = Report()
+    for name, family in suite.items():
+        report.faults += [f"{name or 'suite'}: {fault}" for fault in family.faults]
+        if name:
+            report.files += 1
+            report.by_file[name] = len(family.cases)
+        for case in family.cases:
+            report.cases += 1
+            marks = case.capabilities & declared
+            if marks:
+                report.skipped.update(marks)
+                continue
+            report.run += 1
+            failures = _judge_case(case)
+            if failures:
+                report.failed[case.id] = failures
+    return report
+
+
+def _judge_case(case: Case) -> list[str]:
+    try:
+        return judge(case)
+    except Exception as error:  # a case that raises fails, and the others are asked
+        return [f"raised {error!r}"]
+
+
+def load_suite(root: Path) -> dict[str, Family]:
+    """The suite of the checkout at ``root``: fetched, and fetched at the commit it pins."""
+    other = os.environ.get("LTR8_HUB_INTERNET")
+    if other is not None:
+        return read_suite(Path(other) / "conformance" / "cases", FORMATS)
+    fetched = root / ".suite" / "PIN"
+    pin = (root / "SUITE_PIN").read_text(encoding="ascii")
+    if not fetched.is_file() or fetched.read_text(encoding="ascii") != pin:
+        missing = "the suite is not fetched at the commit of SUITE_PIN: run scripts/fetch-suite.sh"
+        return {"": Family(faults=[missing])}
+    return read_suite(root / ".suite" / "cases", FORMATS)
+
+
+@cache
+def _suite() -> dict[str, Family]:
+    return load_suite(ROOT)
+
+
+def _cases() -> list[Case]:
+    return [case for family in _suite().values() for case in family.cases]
+
+
+@cache
+def _report() -> Report:
+    return run_suite(_suite())
+
+
+@pytest.mark.parametrize("file", [*FAMILIES, ""], ids=lambda file: file or "suite")
+def test_answers_every_case(file: str) -> None:
+    family = _suite().get(file)
+    assert family is not None, f"{file} is not in the suite"
+    prefix = f"{file or 'suite'}: "
+    failures = [fault for fault in _report().faults if fault.startswith(prefix)]
+    for case in family.cases:
+        if case.id in _report().failed:
+            failures += [f"{case.id}: {failure}" for failure in _report().failed[case.id]]
+    if failures:
+        pytest.fail(f"{file}\n" + "\n".join(failures[:50]), pytrace=False)
+
+
+def test_asks_every_case_there_is() -> None:
+    report = _report()
+    assert report.faults == []
+    assert report.failed == {}
+    assert report.by_file == FAMILIES
+    assert report.files == len(FAMILIES) == 40
+    assert report.cases == TOTAL == sum(FAMILIES.values())
+    cases = _cases()
+    assert Counter(case.format for case in cases) == FORMATS_OF_THE_SUITE
+    marked = Counter(mark for case in cases for mark in case.capabilities)
+    assert marked == CAPABILITIES
+    assert marked.keys() >= DECLARED
+    # The cases that mark a capability the port lacks are skipped, and no others.
+    assert report.skipped == Counter(SKIPPED)
+    skipped = sum(1 for case in cases if case.capabilities & DECLARED)
+    assert skipped == 1_511
+    assert report.run == TOTAL - skipped == 7_086
+    assert report.passed == report.run
+    assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)
+    # The 15 cases of an option below 0 are run, and each is refused, as cases and not skips.
+    below = [
+        case
+        for case in cases
+        if any(type(number) is int and number < 0 for number in case.options.values())
+    ]
+    assert {case.id for case in below} == BELOW_ZERO
+    assert all(isinstance(case.outcome, NoParser) for case in below)
+    assert all(not case.capabilities & DECLARED for case in below)
+    # The cases of a lone surrogate, of a prefix of a composite, of a text too long to be written
+    # and of an expansion of a lone surrogate are run: a ``str`` holds each.
+    run = [case for case in cases if not case.capabilities & DECLARED]
+    for capability in ("lone_surrogates", "PREFIX_OF_COMPOSITE", "TOO_LONG", "NOT_UNICODE"):
+        assert sum(capability in case.capabilities for case in run) == CAPABILITIES[capability]
+
+
+def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> None:
+    # A check that the suite was fetched, made a skip, would pass where the suite is not there. The
+    # conftest of the tests turns a skip into a failure, and this is seen in a run of its own.
+    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makepyfile(
+        """
+        import pytest
+
+        def test_skips():
+            pytest.skip("not fetched")
+
+        @pytest.mark.skip
+        def test_is_marked():
+            pass
+
+        def test_passes():
+            pass
+        """
+    )
+    result = pytester.runpytest_inprocess()
+    result.assert_outcomes(passed=1, failed=1, errors=1)
+    assert "no test of this library is" in result.stdout.str()
+    # And nothing in these tests asks for a skip.
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        asked = {
+            node.attr if isinstance(node, ast.Attribute) else node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Name)
+        }
+        assert not asked & {"skip", "skipif", "importorskip", "xfail"}, path.name
+
+
+def test_asks_the_writer_of_every_accepted_case_and_every_value() -> None:
+    cases = [case for case in _cases() if not case.capabilities & DECLARED]
+    WRITTEN.clear()
+    accepted = [
+        case for case in cases if isinstance(case.outcome, Accepted) and FORMATS[case.format].writes
+    ]
+    for case in accepted:
+        assert isinstance(case.outcome, Accepted)
+        assert _judge_accepted(case, case.outcome) == [], case.id
+    assert Counter(case.format for case in accepted) == Counter(ACCEPTED)
+    assert len(WRITTEN) == len(accepted) == sum(ACCEPTED.values())
+    WRITTEN.clear()
+    values = [case for case in cases if case.value is not None]
+    for case in values:
+        assert _judge_written_value(case) == [], case.id
+    assert len(WRITTEN) == len(values) == VALUES_WRITTEN
+    assert all(isinstance(case.outcome, Written | Refused) for case in values)
+
+
+def test_the_pin_is_one_commit_and_the_suite_is_that_commit() -> None:
+    pin = (ROOT / "SUITE_PIN").read_text(encoding="ascii")
+    assert re.fullmatch("[0-9a-f]{40}\n", pin)
+    if "LTR8_HUB_INTERNET" not in os.environ:
+        assert (ROOT / ".suite" / "PIN").read_text(encoding="ascii") == pin
+
+
+def test_a_suite_that_is_not_fetched_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LTR8_HUB_INTERNET", raising=False)
+    pin = "0" * 40 + "\n"
+    (tmp_path / "SUITE_PIN").write_text(pin, encoding="ascii")
+    nothing = load_suite(tmp_path)
+    report = run_suite(nothing)
+    assert report.faults == [
+        "suite: the suite is not fetched at the commit of SUITE_PIN: run scripts/fetch-suite.sh"
+    ]
+    assert report.cases == 0
+    # A suite of another commit is no better than none, though its files are there.
+    (tmp_path / ".suite").mkdir()
+    (tmp_path / ".suite" / "PIN").write_text("1" * 40 + "\n", encoding="ascii")
+    assert load_suite(tmp_path).keys() == {""}
+    # A suite of no file asks nothing and has no fault of its own: what refuses it is the counts of
+    # the real suite, which ``test_asks_every_case_there_is`` holds.
+    assert run_suite({}).faults == []
+    assert run_suite({}).cases == 0
+
+
+# Wrong answers planted in the cases that the real suite holds, and asked through ``run_suite``.
+
+
+def _planted(case: Case) -> Report:
+    """The case that is changed, run as the real suite is: by ``run_suite``, and alone."""
+    return run_suite({"planted.json": Family(cases=[case])})
+
+
+def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
+    chosen = [case for case in _cases() if not case.capabilities & DECLARED and select(case)]
+    assert chosen, "no case is of the kind"
+    return [chosen[0], chosen[-1]]
+
+
+def _fails(case: Case, wrong: Case) -> list[str]:
+    """The wrong case alone fails, and the true one passes."""
+    assert _report().failed.get(case.id) is None
+    report = _planted(wrong)
+    assert list(report.failed) == [case.id], (case.id, report.failed)
+    return report.failed[case.id]
+
+
+def _kind(kind: type, fmt: str, *, options: bool | None = None) -> Callable[[Case], bool]:
+    def select(case: Case) -> bool:
+        return (
+            isinstance(case.outcome, kind)
+            and case.format == fmt
+            and (options is None or bool(case.options) is options)
+            and case.value is None
+        )
+
+    return select
+
+
+def test_finds_a_wrong_reason_and_a_wrong_index_in_every_format() -> None:
+    for fmt, form in FORMATS.items():
+        if not form.reads:
+            continue
+        names = sorted(form.reasons)
+        for case in _first_and_last(_kind(Refused, fmt, options=None)):
+            assert isinstance(case.outcome, Refused)
+            other = names[(names.index(case.outcome.reason) + 1) % len(names)]
+            wrong = replace(case, outcome=Refused(other, case.outcome.index))
+            assert any(line.startswith("read:") for line in _fails(case, wrong))
+            index = case.outcome.index
+            if index is not None:
+                wrong = replace(case, outcome=Refused(case.outcome.reason, index + 1))
+                assert any(line.startswith("read:") for line in _fails(case, wrong))
+                wrong = replace(case, outcome=Refused(case.outcome.reason, None))
+                assert any(line.startswith("read:") for line in _fails(case, wrong))
+
+
+def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal() -> None:
+    for fmt, form in FORMATS.items():
+        if not form.reads:
+            continue
+        for case in _first_and_last(_kind(Accepted, fmt)):
+            wrong = replace(case, outcome=Refused(sorted(form.reasons)[0], 0))
+            lines = _fails(case, wrong)
+            assert any(line.startswith(("read:", "try:", "valid:")) for line in lines)
+        for case in _first_and_last(_kind(Refused, fmt)):
+            assert isinstance(case.outcome, Refused)
+            wrong = replace(case, outcome=Accepted(_a_value(fmt), "x"))
+            assert any(line.startswith("read:") for line in _fails(case, wrong))
+
+
+def _a_value(fmt: str) -> Any:
+    return next(
+        case.outcome.value
+        for case in _cases()
+        if case.format == fmt and isinstance(case.outcome, Accepted)
+    )
+
+
+def test_finds_a_wrong_member_of_a_value_and_a_wrong_written_text() -> None:
+    for fmt, form in FORMATS.items():
+        if not form.reads:
+            continue
+        for case in _first_and_last(_kind(Accepted, fmt)):
+            assert isinstance(case.outcome, Accepted)
+            stated = case.outcome.value
+            if isinstance(stated, dict):
+                for name, item in stated.items():
+                    other = _other(item)
+                    wrong = replace(case, outcome=Accepted(stated | {name: other}, "x"))
+                    assert any(line.startswith("read:") for line in _fails(case, wrong))
+            else:
+                wrong = replace(case, outcome=Accepted(_other(stated), case.outcome.written))
+                assert any(line.startswith("read:") for line in _fails(case, wrong))
+            if form.writes:
+                wrong = replace(case, outcome=Accepted(stated, "x" + (case.outcome.written or "")))
+                assert any(line.startswith("written:") for line in _fails(case, wrong))
+
+
+def _other(item: Any) -> Any:
+    """Another value of the same kind."""
+    if isinstance(item, bool):
+        return not item
+    if isinstance(item, int):
+        return item + 1
+    if isinstance(item, str):
+        return item + "0"
+    if isinstance(item, list):
+        return [*item, "x"]
+    if isinstance(item, dict):
+        return {**item, "kind": "x"}
+    raise AssertionError(f"no other of {item!r}")
+
+
+def test_finds_a_wrong_constraint_and_an_option_that_makes_a_parser_that_should_not() -> None:
+    broken_formats = {c.format for c in _cases() if isinstance(c.outcome, Broken)}
+    for fmt in sorted(broken_formats):
+        for case in _first_and_last(_kind(Broken, fmt)):
+            assert isinstance(case.outcome, Broken)
+            names = sorted(FORMATS[fmt].constraints - {case.outcome.constraint})
+            other = names[0] if names else "other"
+
+            wrong = replace(case, outcome=Broken(other))
+            assert any(line.startswith("read:") for line in _fails(case, wrong))
+    nothing = [case for case in _cases() if isinstance(case.outcome, NoParser)]
+    assert nothing
+    for case in (nothing[0], nothing[-1]):
+        wrong = replace(case, options={})
+        assert _fails(case, wrong) == ["options: the options make a parser"]
+
+
+def test_finds_a_wrong_written_value_and_a_value_that_is_refused_or_written() -> None:
+    values = [
+        case for case in _cases() if case.value is not None and isinstance(case.outcome, Written)
+    ]
+    for case in (values[0], values[-1]):
+        assert isinstance(case.outcome, Written)
+        assert any(
+            line.startswith("value:")
+            for line in _fails(case, replace(case, outcome=Written(case.outcome.text + "x")))
+        )
+        assert any(
+            line.startswith("value:")
+            for line in _fails(case, replace(case, outcome=Refused("TOO_LONG", None)))
+        )
+    refused = [
+        case for case in _cases() if case.value is not None and isinstance(case.outcome, Refused)
+    ]
+    for case in (refused[0], refused[-1]):
+        assert any(
+            line.startswith("value:") for line in _fails(case, replace(case, outcome=Written("x")))
+        )

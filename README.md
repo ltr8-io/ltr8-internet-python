@@ -1,14 +1,265 @@
 # ltr8-internet-python
 
-Network identifiers for Python: read URIs and IRIs, IP addresses, CIDR networks, MAC addresses, host
-names and mailboxes.
+`ltr8-internet` reads and writes the identifiers of a network, strictly, and says why and where it
+refuses a text:
 
-It is the Python port of the ltr8-internet project, one library in several languages, whose hub is
-[ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). The documentation of the ltr8
-libraries is published at https://ltr8.io.
+- IPv4 and IPv6 addresses ([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) section 3.2.2, [RFC
+  4291](https://www.rfc-editor.org/rfc/rfc4291) section 2.2, written by [RFC
+  5952](https://www.rfc-editor.org/rfc/rfc5952) section 4), CIDR networks ([RFC
+  4632](https://www.rfc-editor.org/rfc/rfc4632)), and EUI-48 and EUI-64 addresses;
+- host names, judged by [RFC 1123](https://www.rfc-editor.org/rfc/rfc1123) and IDNA2008 (RFC 5890 to
+  5894) with Punycode ([RFC 3492](https://www.rfc-editor.org/rfc/rfc3492)), hosts, and hosts with a
+  port;
+- URI references ([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986)), IRI references ([RFC
+  3987](https://www.rfc-editor.org/rfc/rfc3987)), and URI Templates, read and expanded ([RFC
+  6570](https://www.rfc-editor.org/rfc/rfc6570));
+- mailboxes ([RFC 5322](https://www.rfc-editor.org/rfc/rfc5322) `addr-spec`, with [RFC
+  6531](https://www.rfc-editor.org/rfc/rfc6531)'s internationalized form).
 
-The library is not written yet, and nothing is released.
+Where the standard library has a type for a value, the library answers with it: an address is an
+`ipaddress.IPv4Address` or `IPv6Address`, and a network an `IPv4Interface`, `IPv6Interface`,
+`IPv4Network` or `IPv6Network`. The standard library reads loosely, so the library reads the text
+itself, and builds the host's type from its octets. A host name, a reference, a mailbox, a template
+and a host with a port have no host type, and are the library's own. The text is a `str`, and no
+read takes `bytes`.
+
+It is the Python port of the ltr8-internet project, whose hub is
+[ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). Every port reads and refuses
+alike, by the project's conformance suite. The documentation of the ltr8 libraries is published at
+https://ltr8.io.
+
+## Requirements
+
+- Python 3.12 or later.
+- One dependency, of the same family: `ltr8-unicode-identifier`, whose tables of the Unicode
+  properties judge a host name. Until it is released, `pyproject.toml` names it by a reference to a
+  commit of its repository, which pip reads from GitHub, and a release of this library replaces the
+  reference by a version.
+- Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
+
+Nothing is released yet, so there is no package to install. It is imported as `ltr8.internet`, and
+`ltr8` is a namespace package that other ltr8 libraries share.
+
+## A first look
+
+```python
+from ltr8.internet import parse_ipv6
+
+address = parse_ipv6("2001:DB8::1")  # an ipaddress.IPv6Address
+assert str(address) == "2001:db8::1"
+```
+
+```python
+from ltr8.internet import HostName, HostPort, HostPortParser, UriTemplate, parse_ipv4_network
+
+name = HostName.parse("bücher.example")
+assert name.ascii == "xn--bcher-kva.example" and name.unicode == "bücher.example"
+
+host_port = HostPort.parse("[2001:db8::1]:8080")
+assert host_port.port == 8080 and str(host_port) == "[2001:db8::1]:8080"
+assert not HostPortParser(min_port=1024).is_valid("example.com:80")
+
+interface = parse_ipv4_network("10.1.2.3/8")  # keeps the host bits: an IPv4Interface
+assert str(interface) == "10.1.2.3/8"
+
+template = UriTemplate.parse("{+base}/users{?name,page}")
+assert template.level == 3 and template.variables == ("base", "name", "page")
+assert template.expand({"base": "https://example.com", "name": "a b"}) == (
+    "https://example.com/users?name=a%20b"
+)
+```
+
+A refusal says why and where:
+
+```python
+from ltr8.internet import InternetSyntaxError, parse_uri
+
+try:
+    parse_uri("http://example.com/a b")
+except InternetSyntaxError as error:
+    assert (error.reason, error.index) == ("CHARACTER", 20)
+    assert str(error) == "the character at index 20 cannot stand in its component"
+```
+
+## The public surface
+
+Every public name is imported from `ltr8.internet`, and every module in it but `__init__` is
+private.
+
+| What | Names |
+|---|---|
+| An address | `parse_ipv4`, `parse_ipv6`, `try_parse_ipv4`, `try_parse_ipv6`, `is_ipv4`, `is_ipv6`, `address_text`; `IPv4AddressParser`, `IPv6AddressParser` |
+| A network | `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text`; `IPv4NetworkParser`, `IPv6NetworkParser` |
+| An EUI | `parse_eui48`, `parse_eui64`, their `try_parse_` and `is_` forms, `eui48_text`, `eui64_text` |
+| A host name | `HostName` (`ascii`, `unicode`, `parse`, `try_parse`, `is_valid`), `HostNameParser` |
+| A host | `parse_host`, `try_parse_host`, `is_host`, `host_text`: a `HostName`, an `IPv4Address` or an `IPv6Address` |
+| A host and port | `HostPort` (`host`, `port`), `HostPortParser` |
+| Punycode and IDNA | `decode_punycode`, `try_decode_punycode`, `encode_punycode`, `idna_property`, `idna_character_violation`, `idna_has_right_to_left`, `idna_bidi_violation` |
+| A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`), `parse_uri`, `parse_iri`, their `try_parse_` and `is_` forms, `UriParser`, `IriParser` |
+| A URI Template | `UriTemplate` (`level`, `variables`, `expand`), `UriTemplateParser` |
+| A mailbox | `Mailbox` (`local_part`, `domain`), `MailboxParser` |
+| A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; `UriTemplateExpansionError` |
+
+The hub's `docs/surface.md` gives each name in each language.
+
+## Rules a newcomer meets
+
+- **A read takes `(text, /, pos=0, endpos=sys.maxsize)`**, as `re` takes a range, and an index
+  counts from the whole text's start, in code points. The range is copied once, and a text is never
+  read beyond `endpos`.
+- **A refusal is a `ValueError`** with a `reason` and an `index`, and nothing of the text: not the
+  text, not a character of it. `index` is an `int`, and is `None` for the four reasons that name no
+  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`. A parser's
+  option refuses with an `...ConstraintError` that names the `constraint`. `try_parse_` answers
+  `None` for either, and `is_` answers whether.
+- **A parser is made of its options, by keyword, and does not change.** Two parsers of the same
+  resolved options are equal, hash alike, and pickle: `UriParser(max_length=8192)` is `UriParser()`.
+  Options that admit nothing raise a `ValueError` (a `TypeError` for the wrong type) when the parser
+  is made.
+- **No class of the library is subclassed**, and a value (`HostName`, `Iri`, `Mailbox`,
+  `UriTemplate`) is made by a read alone.
+- **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` is a
+  valid `ipaddress` value, and `address_text`, `host_text` and `HostPort` raise a `ValueError` for
+  it. No text with a zone is read.
+- **A host name is lower case, and only ASCII's letters are folded.** The Kelvin sign is refused,
+  not read as `k`. A label is an LDH label, an A-label, or a U-label in NFC, whose characters RFC
+  5892 permits by the Unicode of the host, in the context RFC 5892 Appendix A gives, under RFC
+  5893's Bidi rule. `HostName.ascii` and `.unicode` are both lower case.
+- **Template variables** are a `str`, a `list` or `tuple` of `str`, or a `Mapping` of `str` to
+  `str` whose order is the order of expansion. `None`, a name the mapping lacks, an empty list and
+  an empty map are undefined. A function of a name may stand in place of the mapping. A `bool`, an
+  `int` or a `bytes` is a `TypeError`.
+
+## Where the standard library differs
+
+The library reads what `ipaddress` does not, and refuses what it takes; each claim is run by
+`tests/test_library.py`.
+
+| Text | `ipaddress` | This library |
+|---|---|---|
+| `fe80::1%eth0` | an `IPv6Address` with a `scope_id` | refused: a zone identifier is no part of any format here |
+| `10.0.0.0`, as a network | `IPv4Interface` takes it as `/32` | refused: the slash is the form |
+| `10.0.0.0/255.0.0.0`, `10.0.0.0/0.255.255.255` | takes a netmask and a hostmask | refused: only a prefix length |
+| `10.0.0.0/08`, `2001:db8::/032` | takes a leading zero in the length | refused |
+| `10.0.0.1/8` | `IPv4Network` refuses host bits | read: an `IPv4Interface`, which holds them; a network parser asks for none and answers `IPv4Network` |
+| `::ffff:1.2.3.4` written | by the host's version | always `::ffff:1.2.3.4`, and `64:ff9b::102:304` for the rest, as RFC 5952 writes it |
+
+`urllib.parse` splits a reference and judges none of it, `email.utils` reads a display name beside
+the address, and the `idna` codec of the standard library is IDNA2003's. None of them is used.
+
+## The limits
+
+A type of a variable length has a default maximum that a caller raises to an upper bound of eight
+times it. Lengths are in octets of the text's UTF-8, a lone surrogate counting three, and are judged
+before any character is read.
+
+| Type | Default maximum | Upper bound | Judged by |
+|---|---|---|---|
+| URI reference, IRI reference | 8,192 | 65,536 | `UriParser`, `IriParser`: `max_length`, and `min_length` |
+| URI Template | 8,192 | 65,536 | `UriTemplateParser`: `max_length`, and `min_length` |
+| Mailbox with `allow_dot_atom_domain` | 1,024 | 8,192 | `MailboxParser`: `max_length`, and `min_length` |
+| Punycode | 256 | 256 | fixed: `TOO_LONG` at the start of the range; written, `encode_punycode` raises |
+| Host name | 253 octets as A-labels, 63 in a label | none | `NAME_TOO_LONG`, `LABEL_TOO_LONG` |
+| Mailbox local part | 64 | none | `LOCAL_PART_TOO_LONG` |
+
+`min_length` is judged before `max_length`. A `max_length` of 0 is a limit for a reference and a
+template, whose text may be empty, and a mailbox's is at least 1. The length options of a mailbox
+without `allow_dot_atom_domain` are refused when the parser is made.
+
+**Template expansion is unbounded.** `UriTemplate.expand` takes the values the caller gives and
+writes what they come to: a template of 2,000 expressions over a value of 5,000 characters writes
+10,000,000. The library adds no limit that the hub's contract does not have, and the caller bounds
+the values.
+
+## What a read costs
+
+Every read is linear in its text. `python scripts/measure.py` searches the shapes below at two
+sizes and fails where a shape is over its budget or not linear; no test reads a clock. The figures
+are from one machine, CPython 3.12, and a host name is the dear one: each character that is not
+ASCII is judged by the Unicode data of the host, and no limit of this library bounds a name's text.
+
+| Read | Dearest text found | Time per character | Peak memory |
+|---|---|---|---|
+| Host name | labels of a letter and a zero width joiner | 2.4 microseconds | under 1 times the text |
+| Host name | labels that begin `xn--` | 0.5 microseconds | under 1 times the text |
+| Host name | a fault at the very end | 0.2 microseconds | under 1 times the text |
+| Reference, IRI | percent-encoded octets | 0.06 microseconds | 1.0 times the text |
+| URI Template | a list of expressions | 0.24 microseconds | under 1 times the text |
+| URI Template | distinct variable names | 0.07 microseconds | 17 times the text |
+| Mailbox | local and domain dot atoms | 0.07 microseconds | 1.1 times the text |
+| Address, network, EUI, Punycode, host with a port | a long text | under 0.1 microseconds | under 1 times the text |
+
+A text of a megabyte that is a host name of such labels takes about 2.4 seconds to read. A host
+name that is past 253 octets is refused only after the whole text is read, since a fault later in
+the text is the one reported. A caller that takes names from an untrusted source limits the text
+first. A read of a range copies the range alone: `parse_ipv4(huge, 10_000_000, 10_000_007)`
+allocates under 4 KiB.
+
+## Conformance
+
+The tests read the hub's conformance suite, at the commit `SUITE_PIN` names, and fail where it is
+not fetched. It holds 8,597 cases in 40 files. The library answers 7,086 and skips 1,511: the cases
+of `octets`, which are texts as octets, and a `str` library has no read of those. It holds a lone
+surrogate, a prefix of a list, a text too long to write, an expansion of a lone surrogate and a
+network of the other family, so it runs those, and the 15 cases of an option below 0, which Python's
+`int` holds. Each case is asked of the plain read, a parser made with its options, the read that
+answers `None`, the one that answers whether, a range of a larger text, the judgement of the value
+by the options, and the writer.
+
+## Unicode
+
+What turns on Unicode follows the host's version, and no version is fixed. A host name is judged by
+the tables of `ltr8-unicode-identifier` and by `unicodedata`:
+
+| Python | Unicode |
+|---|---|
+| 3.12 | 15.0 |
+| 3.13 | 15.1 |
+| 3.14 | 16.0 |
+| 3.15 | 17.0 |
+
+Two hosts of different versions part on a code point that is assigned between them. The library
+passes the suite on each of these, whose cases are the same from Unicode 6.0 to 15.1.
+
+## Building
+
+```
+python -m pip install --group dev    # pip 25.1 or later
+ruff check
+ruff format --check
+mypy
+scripts/fetch-suite.sh               # fetches the project's conformance suite into .suite/
+pytest
+python scripts/measure.py            # the figures of What a read costs
+python -m build
+twine check --strict dist/*
+scripts/smoke.sh                     # installs the wheel into a fresh environment and imports it
+```
+
+## Issues and contributions
+
+This library is the Python port of the ltr8-internet project, whose hub is
+[ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). The same version number means
+the same behaviour in each port.
+
+A problem with this library is reported at the hub's
+[issues](https://github.com/ltr8-io/ltr8-internet/issues). Pull requests are not accepted here: the
+ports must stay in conformance, so a change is made by the project across every port at once, from
+an issue at the hub. The hub's
+[CONTRIBUTING.md](https://github.com/ltr8-io/ltr8-internet/blob/main/CONTRIBUTING.md) gives the
+policy in full.
+
+## Origin
+
+This port was written from the hub's documents, its conformance suite, and the text of the RFCs
+above, and from no other port's code. After its answers passed the suite they were set beside the
+Java, TypeScript and Rust ports' over 93,371 texts of the hub's formats, and over 2,223,878
+host names. The answers were the same, but for the code points that the hosts' Unicode versions
+assign differently, and four labels that the Rust port gives another Bidi class. Like every port
+of the project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 
-Apache-2.0. See [`LICENSE`](LICENSE).
+Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
+
+Apache License 2.0; see [LICENSE](LICENSE).
