@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 AddressReason: TypeAlias = Literal[
     "UNEXPECTED_CHARACTER",
     "UNEXPECTED_END",
@@ -15,8 +16,11 @@ AddressReason: TypeAlias = Literal[
     "GROUP_COUNT",
     "SECOND_COMPRESSION",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 NetworkReason: TypeAlias = Literal["SLASH", "PREFIX_LENGTH", "PREFIX_ABOVE_WIDTH", "ADDRESS"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 EuiReason: TypeAlias = Literal["DIGIT", "SEPARATOR", "LENGTH"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 HostReason: TypeAlias = Literal[
     "EMPTY",
     "PERCENT_ENCODED",
@@ -37,9 +41,11 @@ HostReason: TypeAlias = Literal[
     "NOT_IPV6",
     "NOT_IPV4",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 PunycodeReason: TypeAlias = Literal[
     "TOO_LONG", "NOT_BASIC", "DIGIT", "TRUNCATED", "OVERFLOW", "CODE_POINT"
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 IriReason: TypeAlias = Literal[
     "NON_ASCII",
     "CHARACTER",
@@ -53,6 +59,7 @@ IriReason: TypeAlias = Literal[
     "PORT",
     "COLON_IN_FIRST_SEGMENT",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 MailboxReason: TypeAlias = Literal[
     "MISSING_AT",
     "SECOND_AT",
@@ -64,6 +71,7 @@ MailboxReason: TypeAlias = Literal[
     "DOMAIN",
     "DOMAIN_TOO_LONG",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 UriTemplateReason: TypeAlias = Literal[
     "LITERAL",
     "NOT_UCSCHAR",
@@ -73,7 +81,9 @@ UriTemplateReason: TypeAlias = Literal[
     "VARIABLE_NAME",
     "MODIFIER",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 ExpansionReason: TypeAlias = Literal["PREFIX_OF_COMPOSITE", "NOT_UNICODE"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 HostPortReason: TypeAlias = Literal[
     "UNCLOSED_IP_LITERAL",
     "AFTER_IP_LITERAL",
@@ -83,6 +93,7 @@ HostPortReason: TypeAlias = Literal[
     "PORT",
     "PORT_RANGE",
 ]
+# A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "ZERO_HOST_BITS",
     "MIN_PREFIX",
