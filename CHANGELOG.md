@@ -18,7 +18,7 @@ port; its patch is this port's own.
   text written. `decode_punycode` and `encode_punycode` raise it where they raised a
   `PunycodeSyntaxError` of `TOO_LONG` and a bare `ValueError`. `PunycodeError`, a `ValueError`, is
   the base of it and of `PunycodeSyntaxError`. `TOO_LONG` is no longer a `PunycodeReason`.
-- The conformance pin is the hub's current `main`, whose README lists `TOO_LONG` under `## The
+- The conformance pin is the hub commit `b2f3958`, whose README lists `TOO_LONG` under `## The
   limits`; the suite's reader maps that list onto the limit error.
 - The first implementation: addresses, networks and EUIs; host names, hosts and hosts with a port,
   by IDNA2008, with Punycode; URI and IRI references; URI Templates, read and expanded; and

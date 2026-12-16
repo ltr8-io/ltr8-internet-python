@@ -162,9 +162,11 @@ does, and are judged before any character is read. A standard's own limits stay 
 RFC states them: a label's 63, a name's 253 and a local part's 64. A text past a length option is
 refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose `bound` is the
 length it was held to, an `int` of code points, and whose message states it, as `the text is longer
-than max_length, 8192 code points`. It is told from a malformed text by its class. `bound` is `None`
-for every other constraint, a port, a prefix and a template's level among them. A refusal holds
-nothing of the text.
+than max_length, 8192 code points`. It is told from a malformed text by its class. Only the
+constraint errors of a reference, a URI Template and a mailbox carry `bound`, and it is `None` for
+every constraint of theirs but a length, a template's level among them. The other formats have no
+length constraint, and their constraint errors have no `bound`. A refusal holds nothing of the
+text.
 
 A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
 `TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
