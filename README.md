@@ -273,8 +273,8 @@ scripts/smoke.sh                     # installs the wheel into a fresh environme
 ## Issues and contributions
 
 This library is the Python port of the ltr8-internet project, whose hub is
-[ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). The same version number means
-the same behaviour in each port.
+[ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). Every port at the same
+`MAJOR.MINOR` has the same surface and gives the same answers; the patch is each port's own.
 
 A problem with this library is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-internet/issues). Pull requests are not accepted here: the
