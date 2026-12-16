@@ -57,6 +57,7 @@ from ltr8.internet import (
     MailboxSyntaxError,
     NetworkConstraintError,
     NetworkSyntaxError,
+    PunycodeLimitError,
     PunycodeSyntaxError,
     UriParser,
     UriTemplate,
@@ -712,8 +713,12 @@ def _judge_written_value(case: Case) -> list[str]:
         written = _write_value(case.format, case.value)
     except (ValueError, UriTemplateExpansionError) as error:
         if isinstance(case.outcome, Refused):
-            reason = getattr(error, "reason", "TOO_LONG")
-            return [] if reason == case.outcome.reason else [f"value: refused for {reason}"]
+            reason = getattr(error, "reason", None) or getattr(error, "limit", "TOO_LONG")
+            if reason != case.outcome.reason:
+                return [f"value: refused for {reason}"]
+            if (reason in _limits()) is not isinstance(error, PunycodeLimitError):
+                return [f"value: refused as {type(error).__name__}, which the README's limits say"]
+            return []
         return [f"value: refused: {error!r}"]
     if not isinstance(case.outcome, Written):
         return [f"value: written {written!a}, and not refused"]
@@ -819,10 +824,33 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     return failures
 
 
+@cache
+def _limits() -> frozenset[str]:
+    """
+    The refusals that the hub's README lists under ``## The limits``: the first cell of each row of
+    its table, between backquotes. A case refused for one passes only if the refusal is a limit
+    error of that limit, with the case's index; any other, if it is a syntax error.
+    """
+    other = os.environ.get("LTR8_HUB_INTERNET")
+    cases = ROOT / ".suite" / "cases" if other is None else Path(other) / "conformance" / "cases"
+    lines = (cases / "README.md").read_text(encoding="utf-8").splitlines()
+    start = lines.index("## The limits")
+    names: set[str] = set()
+    for line in lines[start + 1 :]:
+        if line.startswith("## "):
+            break
+        found = re.match(r"\| `([A-Z_]+)` \| `[a-z0-9-]+` \| ", line)
+        if found:
+            names.add(found.group(1))
+    assert names, "the README lists no limit"
+    return frozenset(names)
+
+
 def _expected(case: Case, start: int) -> tuple[object, ...]:
     match case.outcome:
         case Refused(reason, index):
-            return ("refused", reason, None if index is None else index + start)
+            kind = "limit" if reason in _limits() else "refused"
+            return (kind, reason, None if index is None else index + start)
         case Broken(constraint):
             # The suite names the option as the port takes it, and the port names it as a reason is.
             return ("broken", constraint.upper())
@@ -845,6 +873,8 @@ def _answer(
     syntax, constraint = _ERRORS[fmt]
     try:
         answer = read(text, pos, endpos)
+    except PunycodeLimitError as error:
+        return ("limit", error.limit, error.index)
     except InternetSyntaxError as error:
         if type(error) is not syntax:
             return ("raised", f"{type(error).__name__} is no {syntax.__name__}")
