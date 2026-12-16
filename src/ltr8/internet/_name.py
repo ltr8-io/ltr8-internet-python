@@ -12,9 +12,10 @@ from ._errors import (
     Fail,
     HostNameConstraintError,
     HostSyntaxError,
+    PunycodeError,
     PunycodeSyntaxError,
     constraint_of,
-    message_of,
+    punycode_limit,
 )
 from ._frozen import Frozen, Parser, flag, no_subclass
 from ._idna import (
@@ -238,13 +239,14 @@ def decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str:
     Decodes RFC 3492 Punycode, of 256 code points at most, as the section 6.2 procedure does.
 
     Raises:
-        PunycodeSyntaxError: if the text is no Punycode, or is longer than 256 code points.
+        PunycodeSyntaxError: if the text is no Punycode.
+        PunycodeLimitError: if the text is longer than 256 code points; ``index`` is where the
+            range starts.
         TypeError: if the text is not a ``str`` or a position is no ``int``.
     """
     start, end = span(text, pos, endpos)
     if is_longer_than(text, start, end, LONGEST):
-        message = message_of(PunycodeSyntaxError, "TOO_LONG", start)
-        raise PunycodeSyntaxError(message, "TOO_LONG", start)
+        raise punycode_limit(start)
     return read(text, pos, endpos, decode, PunycodeSyntaxError)
 
 
@@ -252,7 +254,7 @@ def try_decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str 
     """As ``decode_punycode``, with None in place of a refusal."""
     try:
         return decode_punycode(text, pos, endpos)
-    except PunycodeSyntaxError:
+    except PunycodeError:
         return None
 
 
@@ -262,19 +264,20 @@ def encode_punycode(text: str, /) -> str:
 
     Raises:
         TypeError: if the argument is no ``str``.
-        ValueError: if the text holds a lone surrogate, or is of more than 256 code points, or is
-            of fewer and its Punycode is of more than 256.
+        PunycodeLimitError: if the text is of more than 256 code points, or is of fewer and its
+            Punycode is of more than 256; ``index`` is ``None``.
+        ValueError: if the text holds a lone surrogate.
     """
     if not isinstance(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     plain = str.__getitem__(text, slice(None))
     if len(plain) > LONGEST:
-        raise ValueError("the text is longer than 256 code points")
+        raise punycode_limit(None)
     if any(0xD800 <= ord(c) <= 0xDFFF for c in plain):
         raise ValueError("the text holds a lone surrogate")
     written = encode(plain)
     if written is None or len(written) > LONGEST:
-        raise ValueError("the Punycode is longer than 256 code points")
+        raise punycode_limit(None)
     return written
 
 

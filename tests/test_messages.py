@@ -202,7 +202,6 @@ MESSAGES = {
     ("punycode", "NOT_BASIC"): "the character at index {} is beyond ASCII before the last hyphen",
     ("punycode", "OVERFLOW"): "the integer that begins at index {} is past 2^31 - 1",
     ("punycode", "CODE_POINT"): "the integer that begins at index {} gives no code point",
-    ("punycode", "TOO_LONG"): "the Punycode is longer than 256 code points",
     ("uri-reference", "UNCLOSED_IP_LITERAL"): "the bracket at index {} is never closed",
     ("uri-reference", "IPV6_ADDRESS"): "the literal at index {} is no IPv6 address",
     ("uri-reference", "AFTER_IP_LITERAL"): "the character at index {} follows the closing bracket",
@@ -330,7 +329,15 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
     error = _constraint(call)
     assert error.constraint == name
     assert str(error) == message
-    assert error.args == (message, name)
+    # A format that holds a text to a length carries the figure; the rest carry none.
+    if name in ("MIN_LENGTH", "MAX_LENGTH"):
+        assert error.args == (message, name, int(message.split(" code points")[0].split()[-1]))
+        assert error.bound == error.args[2]  # type: ignore[attr-defined]
+    elif hasattr(error, "bound"):
+        assert error.args == (message, name, None)
+        assert error.bound is None
+    else:
+        assert error.args == (message, name)
 
 
 def test_every_constraint_is_covered() -> None:

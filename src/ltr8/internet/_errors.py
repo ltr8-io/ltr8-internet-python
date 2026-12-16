@@ -42,9 +42,9 @@ HostReason: TypeAlias = Literal[
     "NOT_IPV4",
 ]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
-PunycodeReason: TypeAlias = Literal[
-    "TOO_LONG", "NOT_BASIC", "DIGIT", "TRUNCATED", "OVERFLOW", "CODE_POINT"
-]
+PunycodeReason: TypeAlias = Literal["NOT_BASIC", "DIGIT", "TRUNCATED", "OVERFLOW", "CODE_POINT"]
+# A minor version may add a limit; a caller that matches every limit keeps a default arm.
+PunycodeLimit: TypeAlias = Literal["TOO_LONG"]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
 IriReason: TypeAlias = Literal[
     "NON_ASCII",
@@ -131,6 +131,70 @@ class InternetError(ValueError):
     """
 
 
+class AddressParserError(InternetError):
+    """
+    Raised by every read of an address that refuses: an ``AddressSyntaxError`` or an
+    ``AddressConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class NetworkParserError(InternetError):
+    """
+    Raised by every read of a network that refuses: a ``NetworkSyntaxError`` or a
+    ``NetworkConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class HostParserError(InternetError):
+    """
+    Raised by every read of a host name or a host that refuses: a ``HostSyntaxError`` or a
+    ``HostNameConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class PunycodeError(InternetError):
+    """
+    Raised by every read or write of Punycode that refuses: a ``PunycodeSyntaxError`` or a
+    ``PunycodeLimitError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class IriParserError(InternetError):
+    """
+    Raised by every read of a URI or an IRI reference that refuses: an ``IriSyntaxError`` or an
+    ``IriConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class MailboxParserError(InternetError):
+    """
+    Raised by every read of a mailbox that refuses: a ``MailboxSyntaxError`` or a
+    ``MailboxConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
+class UriTemplateParserError(InternetError):
+    """
+    Raised by every read of a URI Template that refuses: a ``UriTemplateSyntaxError`` or a
+    ``UriTemplateConstraintError``, and no other. A refusal of an expansion is none of them, and a
+    later version may add a kind, so a caller keeps a default arm.
+    """
+
+
+class HostPortParserError(InternetError):
+    """
+    Raised by every read of a host and port that refuses: a ``HostPortSyntaxError`` or a
+    ``HostPortConstraintError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
+    """
+
+
 class InternetSyntaxError[R: str](InternetError):
     """
     Raised when a text is no value of the format asked: the base of the syntax errors, whose
@@ -180,35 +244,54 @@ class InternetConstraintError(InternetError):
         return str(self.args[0])
 
 
-class AddressConstraintError(InternetConstraintError):
+class _LengthBoundedConstraintError(InternetConstraintError):
+    """
+    A constraint error of a format that holds a text to a length: it carries ``bound``.
+
+    Attributes:
+        bound: The figure the text's length was held to, in code points, an ``int``, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
+            bound and nothing of the text.
+    """
+
+    bound: int | None
+
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint)
+        # The bound is an argument too, so that the error pickles and copies as any exception does.
+        self.args = (message, constraint, bound)
+        self.bound = bound
+
+
+class AddressConstraintError(InternetConstraintError, AddressParserError):
     """Raised when an address is one that a parser's ``within`` or ``excluding`` refuses."""
 
 
-class NetworkConstraintError(InternetConstraintError):
+class NetworkConstraintError(InternetConstraintError, NetworkParserError):
     """Raised when a network parser reads a network that its rule or its options refuse."""
 
 
-class HostNameConstraintError(InternetConstraintError):
+class HostNameConstraintError(InternetConstraintError, HostParserError):
     """Raised when a host name parser reads a name that its ``allow_idn`` refuses."""
 
 
-class IriConstraintError(InternetConstraintError):
+class IriConstraintError(_LengthBoundedConstraintError, IriParserError):
     """Raised when a reference parser refuses a text for its length or a reference for an option."""
 
 
-class MailboxConstraintError(InternetConstraintError):
+class MailboxConstraintError(_LengthBoundedConstraintError, MailboxParserError):
     """Raised when a mailbox parser refuses a text for its length."""
 
 
-class UriTemplateConstraintError(InternetConstraintError):
+class UriTemplateConstraintError(_LengthBoundedConstraintError, UriTemplateParserError):
     """Raised when a template parser refuses a text for its length or a template for its level."""
 
 
-class HostPortConstraintError(InternetConstraintError):
+class HostPortConstraintError(InternetConstraintError, HostPortParserError):
     """Raised when a host and port parser refuses a host and port for an option."""
 
 
-class AddressSyntaxError(InternetSyntaxError[AddressReason]):
+class AddressSyntaxError(InternetSyntaxError[AddressReason], AddressParserError):
     """
     Raised when a text is no IPv4 or IPv6 address. ``index`` is an ``int`` for every reason:
     ``'UNEXPECTED_CHARACTER'`` and ``'UNEXPECTED_END'`` (the text's length), ``'LEADING_ZERO'``,
@@ -222,7 +305,7 @@ class AddressSyntaxError(InternetSyntaxError[AddressReason]):
         super().__init__(message, reason, index)
 
 
-class NetworkSyntaxError(InternetSyntaxError[NetworkReason]):
+class NetworkSyntaxError(InternetSyntaxError[NetworkReason], NetworkParserError):
     """
     Raised when a text is no network. ``'ADDRESS'`` is an address that is none of the family, at
     the index of the address's own refusal. ``index`` is an ``int`` for every reason.
@@ -243,14 +326,14 @@ class EuiSyntaxError(InternetSyntaxError[EuiReason]):
         super().__init__(message, reason, index)
 
 
-class HostSyntaxError(InternetSyntaxError[HostReason]):
+class HostSyntaxError(InternetSyntaxError[HostReason], HostParserError):
     """
     Raised when a text is no host name or no host. ``index`` is ``None`` for ``'NAME_TOO_LONG'``
     alone.
     """
 
 
-class PunycodeSyntaxError(InternetSyntaxError[PunycodeReason]):
+class PunycodeSyntaxError(InternetSyntaxError[PunycodeReason], PunycodeError):
     """Raised when a text is no Punycode. ``index`` is an ``int`` for every reason."""
 
     index: int
@@ -259,7 +342,34 @@ class PunycodeSyntaxError(InternetSyntaxError[PunycodeReason]):
         super().__init__(message, reason, index)
 
 
-class IriSyntaxError(InternetSyntaxError[IriReason]):
+class PunycodeLimitError(PunycodeError):
+    """
+    Raised when a text read as Punycode, or a text or a Punycode written, is of more than 256 code
+    points, which no option moves: the text is to be read or written another way. The refusal holds
+    nothing of the text, and ``str(error)`` is safe to log.
+
+    Attributes:
+        limit: ``'TOO_LONG'``.
+        bound: The limit's figure, an ``int``: 256 code points.
+        index: Where the text read is cut, as an index of code points into the text passed, and not
+            into the part that ``pos`` and ``endpos`` gave. It is ``None`` of a text written.
+    """
+
+    limit: PunycodeLimit
+    bound: int
+    index: int | None
+
+    def __init__(self, message: str, limit: PunycodeLimit, bound: int, index: int | None) -> None:
+        super().__init__(message, limit, bound, index)
+        self.limit = limit
+        self.bound = bound
+        self.index = index
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class IriSyntaxError(InternetSyntaxError[IriReason], IriParserError):
     """Raised when a text is no URI or IRI reference. ``index`` is an ``int`` for every reason."""
 
     index: int
@@ -268,14 +378,14 @@ class IriSyntaxError(InternetSyntaxError[IriReason]):
         super().__init__(message, reason, index)
 
 
-class MailboxSyntaxError(InternetSyntaxError[MailboxReason]):
+class MailboxSyntaxError(InternetSyntaxError[MailboxReason], MailboxParserError):
     """
     Raised when a text is no mailbox. ``index`` is ``None`` for ``'LOCAL_PART_TOO_LONG'`` and
     ``'DOMAIN_TOO_LONG'``.
     """
 
 
-class UriTemplateSyntaxError(InternetSyntaxError[UriTemplateReason]):
+class UriTemplateSyntaxError(InternetSyntaxError[UriTemplateReason], UriTemplateParserError):
     """Raised when a text is no URI Template. ``index`` is an ``int`` for every reason."""
 
     index: int
@@ -284,7 +394,7 @@ class UriTemplateSyntaxError(InternetSyntaxError[UriTemplateReason]):
         super().__init__(message, reason, index)
 
 
-class HostPortSyntaxError(InternetSyntaxError[HostPortReason]):
+class HostPortSyntaxError(InternetSyntaxError[HostPortReason], HostPortParserError):
     """
     Raised when a text is no host and port. ``index`` is ``None`` for ``'HOST_TOO_LONG'`` alone.
     Where the host is what was refused, ``__cause__`` is the ``HostSyntaxError`` of the host, which
@@ -376,7 +486,6 @@ _HOST: Mapping[str, str] = _table(
 )
 _PUNYCODE: Mapping[str, str] = _table(
     {
-        "TOO_LONG": "the Punycode is longer than 256 code points",
         "NOT_BASIC": "the character at index {0} is beyond ASCII before the last hyphen",
         "DIGIT": "the character at index {0} is no digit of base 36",
         "TRUNCATED": "the text ends at index {0}, inside an integer",
@@ -490,10 +599,25 @@ def constraint_of[E: InternetConstraintError](
 ) -> E:
     """
     The refusal of a text or a value by an option or a rule, raised where it is made. A length's
-    message states the limit that was broken, the caller's own or the default, and no attribute
-    holds it.
+    message states the bound that was broken, the caller's own or the default, and a format that
+    holds a length carries it as ``bound``.
     """
-    return kind(_CONSTRAINTS[name].format(limit), name)
+    message = _CONSTRAINTS[name].format(limit)
+    if issubclass(kind, _LengthBoundedConstraintError):
+        bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
+        return kind(message, name, bound)
+    return kind(message, name)
+
+
+PUNYCODE_LONGEST = 256
+
+
+def punycode_limit(index: int | None) -> PunycodeLimitError:
+    """The refusal of a Punycode past 256 code points, read or written, raised where it is made."""
+    return PunycodeLimitError(_PUNYCODE_LIMIT, "TOO_LONG", PUNYCODE_LONGEST, index)
+
+
+_PUNYCODE_LIMIT = "the Punycode is longer than 256 code points"
 
 
 def expansion_of(reason: ExpansionReason, index: int) -> UriTemplateExpansionError:

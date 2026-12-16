@@ -96,12 +96,12 @@ private.
 | A host name | `HostName` (`ascii`, `unicode`, `parse`, `try_parse`, `is_valid`), `HostNameParser` |
 | A host | `parse_host`, `try_parse_host`, `is_host`, `host_text`; the type `Host` is a `HostName`, an `IPv4Address` or an `IPv6Address` |
 | A host and port | `HostPort` (`host`, `port`), `HostPortParser` |
-| Punycode and IDNA | `decode_punycode`, `try_decode_punycode`, `encode_punycode`, `idna_property`, `idna_character_violation`, `idna_has_right_to_left`, `idna_bidi_violation` |
+| Punycode and IDNA | `decode_punycode`, `try_decode_punycode`, `encode_punycode`, `PunycodeError`, `PunycodeLimitError`, `idna_property`, `idna_character_violation`, `idna_has_right_to_left`, `idna_bidi_violation` |
 | A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`), `parse_uri`, `parse_iri`, their `try_parse_` and `is_` forms, `UriParser`, `IriParser` |
 | A URI Template | `UriTemplate` (`level`, `variables`, `expand`), `UriTemplateParser` |
 | A mailbox | `Mailbox` (`local_part`, `domain`), `MailboxParser` |
-| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
-| A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; `UriTemplateExpansionError` |
+| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `PunycodeLimit`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+| A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; the base of a format's two, `AddressParserError`, `NetworkParserError`, `HostParserError`, `HostPortParserError`, `IriParserError`, `MailboxParserError` and `UriTemplateParserError` (an EUI has none); `PunycodeError`, which a `PunycodeSyntaxError` or a `PunycodeLimitError` is; `UriTemplateExpansionError` |
 
 The hub's `docs/surface.md` gives each name in each language.
 
@@ -160,16 +160,22 @@ A type of a variable length has a default maximum that a caller raises to an upp
 times it. Lengths are in code points of the text, a lone surrogate counting one as any code point
 does, and are judged before any character is read. A standard's own limits stay in octets, as its
 RFC states them: a label's 63, a name's 253 and a local part's 64. A text past a length option is
-refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose message states the
-limit in code points, as `the text is longer than max_length, 8192 code points`, and which is told
-from a malformed text by its class. A refusal holds nothing of the text.
+refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose `bound` is the
+length it was held to, an `int` of code points, and whose message states it, as `the text is longer
+than max_length, 8192 code points`. It is told from a malformed text by its class. `bound` is `None`
+for every other constraint, a port, a prefix and a template's level among them. A refusal holds
+nothing of the text.
+
+A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
+`TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
+text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of both.
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
 | URI reference, IRI reference | 8,192 code points | 65,536 | `UriParser`, `IriParser`: `max_length`, and `min_length` |
 | URI Template | 8,192 code points | 65,536 | `UriTemplateParser`: `max_length`, and `min_length` |
 | Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 | `MailboxParser`: `max_length`, and `min_length` |
-| Punycode | 256 code points | 256 | fixed: `TOO_LONG` at the start of the range; written, `encode_punycode` raises |
+| Punycode | 256 code points | 256 | fixed: a `PunycodeLimitError` of `TOO_LONG` at the start of the range; written, `encode_punycode` raises it with no index |
 | Host name | 253 octets as A-labels, 63 in a label | none | `NAME_TOO_LONG`, `LABEL_TOO_LONG` |
 | Mailbox local part | 64 octets of UTF-8 | none | `LOCAL_PART_TOO_LONG` |
 
