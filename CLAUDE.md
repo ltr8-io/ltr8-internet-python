@@ -140,7 +140,7 @@ allow-direct-references` goes with it.
 
 ## Conventions
 
-- Python 3.12, and one runtime dependency, of the family. The dev tools are the `dev` dependency
+- Python 3.12, and two runtime dependencies, of the family. The dev tools are the `dev` dependency
   group, each pinned exactly.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one

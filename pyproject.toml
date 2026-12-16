@@ -36,7 +36,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ltr8-io/ltr8-internet-python#readme"
+Homepage = "https://ltr8.io/internet/python/"
 Author = "https://litterat.io/"
 Repository = "https://github.com/ltr8-io/ltr8-internet-python"
 Issues = "https://github.com/ltr8-io/ltr8-internet/issues"

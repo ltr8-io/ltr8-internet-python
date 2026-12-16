@@ -46,7 +46,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --group dev
 
-      # The one dependency, of the family, which the types and the tests import.
+      # The two dependencies, of the family, which the types and the tests import.
       - name: Install the dependency
         run: python -m pip install -e .
 

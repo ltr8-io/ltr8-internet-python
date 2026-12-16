@@ -5,37 +5,39 @@ port; its patch is this port's own.
 
 ## Unreleased
 
-- Each format's refusals have a base, as the limits rule asks: `AddressParserError`,
+The first release. It reads the text forms of network identifiers, each to its standard: IPv4 and
+IPv6 addresses and networks, EUI-48 and EUI-64 addresses, host names by IDNA2008 with Punycode, hosts
+and hosts with a port, URI and IRI references, URI Templates, which it also expands, and mailboxes.
+It passes every case of the hub's conformance suite that a `str` library is asked, and skips the
+cases of `octets`.
+
+- **Dependencies.** Two, of the family: `ltr8-unicode-units>=1.0,<2` and
+  `ltr8-unicode-identifier`. The second is named by a reference to a commit of its repository until
+  that library is released, and by a version before this one is.
+- **Values.** An address is `ipaddress.IPv4Address` or `IPv6Address`. A plain read of a network
+  answers an `IPv4Interface` or `IPv6Interface`, which keeps the host bits, and a network parser an
+  `IPv4Network` or `IPv6Network`, which holds none. An EUI is `bytes`. A host name, a host and port,
+  a reference, a template and a mailbox are classes of the library that do not change, and a host
+  is the union of a host name and the two addresses.
+- **Refusals.** Each format's refusals have a base, a `ValueError`: `AddressParserError`,
   `NetworkParserError`, `HostParserError`, `HostPortParserError`, `IriParserError`,
-  `MailboxParserError` and `UriTemplateParserError` are each a `ValueError`, and each is the base of
-  that format's syntax error and constraint error, and of no other. An EUI has none. The refusal of
-  an expansion is none of them.
-- The length constraints carry their figure: `IriConstraintError`, `MailboxConstraintError` and
-  `UriTemplateConstraintError` have `bound`, the `int` of code points the text was held to for
-  `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint.
-- Punycode's 256 code points is a limit, and not a syntax reason: `PunycodeLimitError` has `limit`
-  (`TOO_LONG`, of the new type `PunycodeLimit`), `bound` (256) and `index`, which is `None` for a
-  text written. `decode_punycode` and `encode_punycode` raise it where they raised a
-  `PunycodeSyntaxError` of `TOO_LONG` and a bare `ValueError`. `PunycodeError`, a `ValueError`, is
-  the base of it and of `PunycodeSyntaxError`. `TOO_LONG` is no longer a `PunycodeReason`.
-- The conformance pin is the hub commit `b2f3958`, whose README lists `TOO_LONG` under `## The
-  limits`; the suite's reader maps that list onto the limit error.
-- The first implementation: addresses, networks and EUIs; host names, hosts and hosts with a port,
-  by IDNA2008, with Punycode; URI and IRI references; URI Templates, read and expanded; and
-  mailboxes. It passes every case of the hub's conformance suite that a `str` library is asked,
-  and skips the cases of `octets`.
-- The dependencies are of the family: `ltr8-unicode-units>=1.0,<2`, from PyPI, and
-  `ltr8-unicode-identifier`, which is named by a reference to a commit of its repository, since it
-  is not released. The reference is replaced by a version before this library is released, which
-  PyPI would otherwise refuse.
-- A length limit counts code points, where it counted octets of UTF-8: the `min_length` and
-  `max_length` of a URI or IRI reference, a URI Template and a mailbox of dot atoms, and
-  Punycode's 256. The defaults and upper bounds are the same figures. A reference of 8,192
-  characters beyond ASCII is read, where 8,192 octets refused it. A lone surrogate counts one. A
-  label's 63, a name's 253 and a local part's 64 stay octets, as RFC 1035 and RFC 5321 state them,
-  and the local part's 64 are counted by `ltr8-unicode-units`.
-- The message of a refused length states the limit and says code points: `the text is longer than
-  max_length, 8192 code points`, `the text is shorter than min_length, 4 code points`, and
-  `the Punycode is longer than 256 code points`.
-- A refusal holds nothing of the text, as before, and a test holds it for every path that refuses.
-  An internal error no longer names a code point by `U+XXXX`.
+  `MailboxParserError`, `UriTemplateParserError` and `PunycodeError`, each the base of that
+  format's syntax error and its constraint or limit error, and of no other. An EUI's
+  `EuiSyntaxError` has no base of its own, and the refusal of an expansion is none of them. A later
+  minor version may add a kind, so a caller that matches every kind keeps a default arm.
+- **What a refusal holds.** A refusal gives its reason, its index in code points and the option
+  broken, and nothing of the text: no message, attribute or cause holds a character of it. A
+  host and port's refusal of reason `HOST` holds the host's refusal as its `__cause__`.
+- **Lengths.** A URI or IRI reference and a URI Template are read to 8,192 code points, and a
+  mailbox of dot atoms to 1,024, unless a parser sets `max_length`, to 65,536 and 8,192 at most. A
+  lone surrogate counts one. A length refused is an `IriConstraintError`, a
+  `MailboxConstraintError` or a `UriTemplateConstraintError` whose `bound` is the `int` the text was
+  held to, and `None` for every other constraint. The message says code points: `the text is longer
+  than max_length, 8192 code points`. A label's 63, a name's 253 and a local part's 64 count octets,
+  as their standards state them.
+- **Punycode.** Punycode past 256 code points, read or written, is a limit that no option moves:
+  `decode_punycode` and `encode_punycode` raise a `PunycodeLimitError` whose `limit` is `TOO_LONG`,
+  of the type `PunycodeLimit`, whose `bound` is 256, and whose `index` is `None` for a text
+  written.
+- **Unicode.** A host name beyond ASCII is judged by the host's version of Unicode, 15.0 in Python
+  3.12 to 17.0 in Python 3.15.
