@@ -3,7 +3,7 @@
 What each version of `ltr8-internet` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 The first release. It reads the text forms of network identifiers, each to its standard: IPv4 and
 IPv6 addresses and networks, EUI-48 and EUI-64 addresses, host names by IDNA2008 with Punycode, hosts
@@ -12,8 +12,7 @@ It passes every case of the hub's conformance suite that a `str` library is aske
 cases of `octets`.
 
 - **Dependencies.** Two, of the family: `ltr8-unicode-units>=1.0,<2` and
-  `ltr8-unicode-identifier`. The second is named by a reference to a commit of its repository until
-  that library is released, and by a version before this one is.
+  `ltr8-unicode-identifier>=1.1,<2`, both from PyPI.
 - **Values.** An address is `ipaddress.IPv4Address` or `IPv6Address`. A plain read of a network
   answers an `IPv4Interface` or `IPv6Interface`, which keeps the host bits, and a network parser an
   `IPv4Network` or `IPv6Network`, which holds none. An EUI is `bytes`. A host name, a host and port,

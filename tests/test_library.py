@@ -245,7 +245,9 @@ def test_the_only_imports_are_the_standard_library_and_the_family() -> None:
             assert roots <= allowed, (path.name, roots)
     # The two dependencies that the project names are the family's.
     declared = (SRC.parent.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-    assert declared.count("ltr8-unicode-identifier @ git+https://github.com/ltr8-io/") == 1
+    assert declared.count('"ltr8-unicode-identifier>=1.1,<2"') == 1
+    assert "git+" not in declared
+    assert "allow-direct-references" not in declared
     assert declared.count('"ltr8-unicode-units>=1.0,<2"') == 1
     assert "dependencies = [" in declared
 

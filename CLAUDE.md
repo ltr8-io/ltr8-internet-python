@@ -1,9 +1,8 @@
 # ltr8-internet — network identifiers of RFC 3986, 3987, 4291, 4632, 5322, 5890 to 5894 and 6570
 
 A Python library, `ltr8.internet`. Its two dependencies are of the family: `ltr8-unicode-units`,
-named by its version (`>=1.0,<2`), and `ltr8-unicode-identifier`, named by a reference to a commit
-until a release names a version. Every module but `__init__.py` is
-private:
+named by its version (`>=1.0,<2`), and `ltr8-unicode-identifier` (`>=1.1,<2`), both from PyPI.
+Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
@@ -120,19 +119,17 @@ Every change reaches `main` through a pull request, prose included.
 
 ## Releasing
 
-None has been made. A version published on PyPI is permanent, and no version is set anywhere until
-the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
-classifier `Private :: Do Not Upload` has PyPI refuse the package. **Before a release, the
-dependency on `ltr8-unicode-identifier` by a reference to a commit is replaced by a version**: PyPI
-refuses a package that names a direct reference, and `[tool.hatch.metadata]
-allow-direct-references` goes with it.
+A version published on PyPI is permanent, and no version is set anywhere until the owner has
+agreed it. `pyproject.toml` holds the version of the release, `1.0.0`, and no
+`Private :: Do Not Upload` classifier. Both dependencies are named by a version, since PyPI refuses
+a package that names a direct reference.
 
 1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
    as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
    owner `ltr8-io`, repository `ltr8-internet-python`, workflow `release.yml`, environment `pypi`.
 2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
-   and day, replaces the reference, and, the first time, removes the classifier and gives the README
-   its install line. On the owner's word its merge commit is tagged `v<version>`.
+   and day, and the README the version released. On the owner's word its merge commit is tagged
+   `v<version>`.
 3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
    on `main`, runs the CI job on Python 3.12, and waits at the environment for the owner, whose
    approval publishes.

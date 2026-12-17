@@ -34,13 +34,18 @@ https://ltr8.io.
 - Two dependencies, of the same family:
   - `ltr8-unicode-units>=1.0,<2`, from PyPI, which counts and compares the lengths of a text and
     its UTF-8 octets;
-  - `ltr8-unicode-identifier`, whose tables of the Unicode properties judge a host name. Until it
-    is released, `pyproject.toml` names it by a reference to a commit of its repository, which pip
-    reads from GitHub, and a release of this library replaces the reference by a version.
+  - `ltr8-unicode-identifier>=1.1,<2`, from PyPI, whose tables of the Unicode properties judge a
+    host name.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
-Nothing is released yet, so there is no package to install. It is imported as `ltr8.internet`, and
-`ltr8` is a namespace package that other ltr8 libraries share.
+The package is `ltr8-internet`:
+
+```
+pip install ltr8-internet
+```
+
+It is imported as `ltr8.internet`, and `ltr8` is a namespace package that other ltr8 libraries
+share.
 
 ## A first look
 
@@ -304,4 +309,4 @@ of the project, it knows nothing of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-internet-python/blob/main/LICENSE).
