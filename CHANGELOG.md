@@ -6,10 +6,10 @@ port; its patch is this port's own.
 ## 1.0.0 - 2026-12-17
 
 The first release. It reads the text forms of network identifiers, each to its standard: IPv4 and
-IPv6 addresses and networks, EUI-48 and EUI-64 addresses, host names by IDNA2008 with Punycode, hosts
-and hosts with a port, URI and IRI references, URI Templates, which it also expands, and mailboxes.
-It passes every case of the hub's conformance suite that a `str` library is asked, and skips the
-cases of `octets`.
+IPv6 addresses and networks, EUI-48 and EUI-64 addresses, host names by IDNA2008 with Punycode,
+hosts and hosts with a port, URI and IRI references, URI Templates, which it also expands, and
+mailboxes. It passes every case of the hub's conformance suite that a `str` library is asked, and
+skips the cases of `octets`.
 
 - **Dependencies.** Two, of the family: `ltr8-unicode-units>=1.0,<2` and
   `ltr8-unicode-identifier>=1.1,<2`, both from PyPI.
