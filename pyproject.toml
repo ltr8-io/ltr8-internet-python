@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ltr8-internet"
-version = "0.0.0.dev0"
+version = "1.0.0"
 description = "A strict reader and writer of network identifiers: addresses, networks, host names, hosts, URI and IRI references, URI Templates and mailboxes."
 readme = "README.md"
 authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]
@@ -13,7 +13,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 keywords = ["ipv4", "ipv6", "cidr", "uri", "iri", "idna", "punycode", "uri-template", "mailbox", "parser"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
@@ -24,15 +24,11 @@ classifiers = [
   "Programming Language :: Python :: 3.15",
   "Topic :: Software Development :: Libraries",
   "Typing :: Typed",
-  # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
-  "Private :: Do Not Upload",
 ]
-# ltr8-unicode-units is released, and is named by its version. ltr8-unicode-identifier is by a
-# reference to a commit until its first release names a version, which replaces it before this
-# library's own is released.
+# Both are named by a version, since PyPI refuses a package that names a direct reference.
 dependencies = [
   "ltr8-unicode-units>=1.0,<2",
-  "ltr8-unicode-identifier @ git+https://github.com/ltr8-io/ltr8-unicode-identifier-python@82e35a9ece6f621ed24979afdd51ff2bc1e79ad2",
+  "ltr8-unicode-identifier>=1.1,<2",
 ]
 
 [project.urls]
@@ -44,9 +40,6 @@ Issues = "https://github.com/ltr8-io/ltr8-internet/issues"
 [dependency-groups]
 # Exact, so that a tool's release breaks no build: a change moves a pin.
 dev = ["pytest==9.2.0", "ruff==0.17.6", "mypy==2.4.1", "build==1.6.1", "twine==7.0.0"]
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ltr8"]
