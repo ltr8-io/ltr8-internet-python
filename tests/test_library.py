@@ -788,7 +788,7 @@ HOSTILE_TEXTS: list[tuple[Any, tuple[str, ...]]] = [
 ]
 
 
-def _answer(ask: Callable[[str], object], text: str) -> object:
+def _answer(ask: Callable[[Any], object], text: object) -> object:
     """What a read or a write answers, or the class and the ``args`` of its refusal."""
     try:
         return ask(text)
@@ -827,6 +827,34 @@ def test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check() -> 
     # A network option given as text is read by its own characters too.
     within = Ipv4AddressFormat(within=[HostileStr("10.0.0.0/8")])
     assert within == Ipv4AddressFormat(within=["10.0.0.0/8"])
+
+
+class HostileBytearray(bytearray):
+    """The same of ``bytearray``."""
+
+    locals().update({name: _asked(name) for name in ASKED if hasattr(bytearray, name)})
+
+
+def test_no_method_of_a_subclass_of_octets_is_asked_by_a_read_or_a_check() -> None:
+    for fmt, texts in HOSTILE_TEXTS:
+        if isinstance(fmt, UriTemplateFormat):
+            continue
+        for text in texts:
+            octets = text.encode()
+            for given in (HostileBytes(octets), HostileBytearray(octets)):
+                for ask in (fmt.try_read, fmt.try_read_str, fmt.is_valid):
+                    assert ask(given) == ask(octets)
+                    assert ask(given, 1, 4) == ask(octets, 1, 4)
+                for ask in (fmt.read, fmt.read_str):
+                    assert _answer(ask, given) == _answer(ask, octets)
+    for static, quiet in (
+        (parse_ipv4_network, library.is_ipv4_network),
+        (parse_ipv6_network, library.try_parse_ipv6_network),
+    ):
+        for octets in (b"10.0.0.1/8", b"::1/64", b"\xef\xbf\xbd\xff/1"):
+            given = HostileBytes(octets)
+            assert _answer(static, given) == _answer(static, octets)
+            assert quiet(given) == quiet(octets)
 
 
 def test_octets_to_write_are_read_through_their_buffer_alone() -> None:
