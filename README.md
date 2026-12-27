@@ -199,6 +199,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
 | `parser.violation(value)` | `fmt.is_writable(value)`, and `fmt.write(value)`, which raises the refusal |
 | `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
+| `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
 `try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
