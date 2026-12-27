@@ -43,20 +43,26 @@ import sys
 from ipaddress import IPv4Address
 
 import ltr8.internet
-from ltr8.internet import HostName, IriSyntaxError, UriTemplate, parse_ipv4, parse_uri
+from ltr8.internet import (
+    HostNameFormat,
+    Ipv4AddressFormat,
+    IriFormat,
+    IriSyntaxError,
+    UriTemplateFormat,
+)
 
 installed = pathlib.Path(ltr8.internet.__file__).resolve()
 if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
-if parse_ipv4("192.0.2.1") != IPv4Address("192.0.2.1"):
+if Ipv4AddressFormat.STANDARD.read("192.0.2.1") != IPv4Address("192.0.2.1"):
     sys.exit("an address was not read")
-if HostName.parse("B\u00fccher.example").ascii != "xn--bcher-kva.example":
+if HostNameFormat.STANDARD.read("B\u00fccher.example").ascii != "xn--bcher-kva.example":
     sys.exit("a name was not judged")
-if UriTemplate.parse("{+a}/{b}").expand({"a": "x y", "b": "z"}) != "x%20y/z":
+if UriTemplateFormat.STANDARD.read("{+a}/{b}").expand({"a": "x y", "b": "z"}) != "x%20y/z":
     sys.exit("a template was not expanded")
 try:
-    parse_uri("a b")
+    IriFormat(grammar="uri").read("a b")
 except IriSyntaxError as error:
     if (error.reason, error.index) != ("CHARACTER", 1):
         sys.exit(f"refused for {error.reason} at {error.index}")

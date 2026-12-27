@@ -52,8 +52,22 @@ ZWNJ = 0x200C
 ZWJ = 0x200D
 
 
+# Each search below is a loop and no generator: a generator left early is closed by an exception,
+# and a quiet read makes none.
+
+
 def _in(code: int, ranges: tuple[tuple[int, int], ...]) -> bool:
-    return any(low <= code <= high for low, high in ranges)
+    for low, high in ranges:  # noqa: SIM110
+        if low <= code <= high:
+            return True
+    return False
+
+
+def _any_of(label: str, low: int, high: int) -> bool:
+    for c in label:  # noqa: SIM110
+        if low <= ord(c) <= high:
+            return True
+    return False
 
 
 def _noncharacter(code: int) -> bool:
@@ -105,17 +119,21 @@ class _Facts:
 
     def kana(self, label: str) -> bool:
         if self._kana is None:
-            self._kana = any(script_of(c) in ("Hiragana", "Katakana", "Han") for c in label)
+            self._kana = False
+            for c in label:
+                if script_of(c) in ("Hiragana", "Katakana", "Han"):
+                    self._kana = True
+                    break
         return self._kana
 
     def arabic_indic(self, label: str) -> bool:
         if self._arabic_indic is None:
-            self._arabic_indic = any(0x0660 <= ord(c) <= 0x0669 for c in label)
+            self._arabic_indic = _any_of(label, 0x0660, 0x0669)
         return self._arabic_indic
 
     def extended(self, label: str) -> bool:
         if self._extended is None:
-            self._extended = any(0x06F0 <= ord(c) <= 0x06F9 for c in label)
+            self._extended = _any_of(label, 0x06F0, 0x06F9)
         return self._extended
 
 
@@ -172,7 +190,10 @@ _LTR_ALLOWED = frozenset({"L", "EN", "ES", "CS", "ET", "ON", "BN", "NSM"})
 
 def has_right_to_left(label: str) -> bool:
     """Whether a character of the label has Bidi_Class R, AL or AN."""
-    return any(unicodedata.bidirectional(c) in _RIGHT_TO_LEFT for c in label)
+    for c in label:  # noqa: SIM110
+        if unicodedata.bidirectional(c) in _RIGHT_TO_LEFT:
+            return True
+    return False
 
 
 def bidi_violation(label: str) -> int | None:

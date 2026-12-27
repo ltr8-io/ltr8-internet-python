@@ -15,7 +15,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from ipaddress import (
     IPv4Address,
     IPv4Interface,
@@ -28,78 +28,55 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ltr8.unicode_units import code_point_length
 
 from ltr8.internet import (
     AddressConstraintError,
     AddressSyntaxError,
+    EuiFormat,
     EuiSyntaxError,
+    HostFormat,
     HostName,
     HostNameConstraintError,
-    HostNameParser,
+    HostNameFormat,
     HostPort,
     HostPortConstraintError,
-    HostPortParser,
+    HostPortFormat,
     HostPortSyntaxError,
     HostSyntaxError,
     InternetConstraintError,
     InternetSyntaxError,
-    IPv4AddressParser,
-    IPv4NetworkParser,
-    IPv6AddressParser,
-    IPv6NetworkParser,
+    Ipv4AddressFormat,
+    Ipv4NetworkFormat,
+    Ipv6AddressFormat,
+    Ipv6NetworkFormat,
     Iri,
     IriConstraintError,
-    IriParser,
+    IriFormat,
     IriSyntaxError,
     Mailbox,
     MailboxConstraintError,
-    MailboxParser,
+    MailboxFormat,
     MailboxSyntaxError,
     NetworkConstraintError,
     NetworkSyntaxError,
     PunycodeLimitError,
     PunycodeSyntaxError,
-    UriParser,
     UriTemplate,
     UriTemplateConstraintError,
     UriTemplateExpansionError,
-    UriTemplateParser,
+    UriTemplateFormat,
     UriTemplateSyntaxError,
-    address_text,
     decode_punycode,
     encode_punycode,
-    eui48_text,
-    eui64_text,
-    host_text,
-    is_eui48,
-    is_eui64,
-    is_host,
-    is_ipv4,
     is_ipv4_network,
-    is_ipv6,
     is_ipv6_network,
-    is_iri,
-    is_uri,
     network_text,
-    parse_eui48,
-    parse_eui64,
-    parse_host,
-    parse_ipv4,
     parse_ipv4_network,
-    parse_ipv6,
     parse_ipv6_network,
-    parse_iri,
-    parse_uri,
     try_decode_punycode,
-    try_parse_eui48,
-    try_parse_eui64,
-    try_parse_host,
-    try_parse_ipv4,
     try_parse_ipv4_network,
-    try_parse_ipv6,
     try_parse_ipv6_network,
-    try_parse_iri,
-    try_parse_uri,
 )
 from tests import LONE
 from tests.suite_reader import (
@@ -515,44 +492,97 @@ _ERRORS: dict[str, tuple[type[InternetSyntaxError[Any]], type[InternetConstraint
     "uri-template": (UriTemplateSyntaxError, UriTemplateConstraintError),
     "punycode": (PunycodeSyntaxError, None),
 }
-# The plain reads of each format: raising, answering None, and whether. A format with none is read
-# by its parser alone: a network that holds no host bits is the parser's value.
+# The format of each of the suite's formats, made of a case's options and, where it is given one, a
+# refusal of the caller's.
+_FORMATS: dict[str, Callable[..., Any]] = {
+    "ipv4": Ipv4AddressFormat,
+    "ipv6": Ipv6AddressFormat,
+    "cidr4-network": Ipv4NetworkFormat,
+    "cidr6-network": Ipv6NetworkFormat,
+    "eui48": partial(EuiFormat, width="eui48"),
+    "eui64": partial(EuiFormat, width="eui64"),
+    "host-name": HostNameFormat,
+    "host": HostFormat,
+    "host-port": HostPortFormat,
+    "mailbox": MailboxFormat,
+    "uri-reference": partial(IriFormat, grammar="uri"),
+    "iri-reference": IriFormat,
+    "uri-template": UriTemplateFormat,
+}
+# The reads that are no format's: a network that may hold host bits, which the library reads to an
+# interface, and a Punycode. Each raises, answers None, and answers whether.
 _PLAIN: dict[str, tuple[Read, Read, Read]] = {
-    "ipv4": (parse_ipv4, try_parse_ipv4, is_ipv4),
-    "ipv6": (parse_ipv6, try_parse_ipv6, is_ipv6),
     "cidr4": (parse_ipv4_network, try_parse_ipv4_network, is_ipv4_network),
     "cidr6": (parse_ipv6_network, try_parse_ipv6_network, is_ipv6_network),
-    "eui48": (parse_eui48, try_parse_eui48, is_eui48),
-    "eui64": (parse_eui64, try_parse_eui64, is_eui64),
-    "host-name": (HostName.parse, HostName.try_parse, HostName.is_valid),
-    "host": (parse_host, try_parse_host, is_host),
-    "host-port": (HostPort.parse, HostPort.try_parse, HostPort.is_valid),
-    "mailbox": (Mailbox.parse, Mailbox.try_parse, Mailbox.is_valid),
-    "uri-reference": (parse_uri, try_parse_uri, is_uri),
-    "iri-reference": (parse_iri, try_parse_iri, is_iri),
-    "uri-template": (UriTemplate.parse, UriTemplate.try_parse, UriTemplate.is_valid),
     "punycode": (
         decode_punycode,
         try_decode_punycode,
         lambda text, pos, endpos: try_decode_punycode(text, pos, endpos) is not None,
     ),
 }
-_PARSERS: dict[str, Any] = {
-    "ipv4": IPv4AddressParser,
-    "ipv6": IPv6AddressParser,
-    "cidr4-network": IPv4NetworkParser,
-    "cidr6-network": IPv6NetworkParser,
-    "host-name": HostNameParser,
-    "host-port": HostPortParser,
-    "mailbox": MailboxParser,
-    "uri-reference": UriParser,
-    "iri-reference": IriParser,
-    "uri-template": UriTemplateParser,
-}
-# What a value that a parser judges is read as when its options on the value are left out.
-_VALUE_READ: dict[str, Read] = {
+# The network that may hold host bits, read to the parts that a network format writes.
+_WITH_HOST_BITS: dict[str, Read] = {
     "cidr4-network": try_parse_ipv4_network,
     "cidr6-network": try_parse_ipv6_network,
+}
+
+
+@dataclass(frozen=True)
+class Stated:
+    """What a value function made of the parts it was handed: the value as the suite states it."""
+
+    value: Any
+
+
+def _octets(width: int) -> Callable[[int], Stated]:
+    return lambda bits: Stated(bits.to_bytes(width).hex())
+
+
+def _network(width: int) -> Callable[[int, int], Stated]:
+    return lambda bits, length: Stated(
+        {"address": bits.to_bytes(width).hex(), "prefix_length": length}
+    )
+
+
+def _name_of(ascii_name: str, unicode_name: str, *port: int | None) -> Stated:
+    return Stated(_with_port({"kind": "name", "ascii": ascii_name, "unicode": unicode_name}, port))
+
+
+def _address_of(kind: str, width: int) -> Callable[..., Stated]:
+    return lambda bits, *port: Stated(
+        _with_port({"kind": kind, "octets": bits.to_bytes(width).hex()}, port)
+    )
+
+
+def _with_port(host: dict[str, Any], port: tuple[int | None, ...]) -> Any:
+    if not port:
+        return host
+    return {"host": host} if port[0] is None else {"host": host, "port": port[0]}
+
+
+def _reference_of(*parts: str | None) -> Stated:
+    names = ("scheme", "userinfo", "host", "host_kind", "port", "path", "query", "fragment")
+    stated: dict[str, Any] = {"relative": parts[0] is None}
+    stated |= {name: part for name, part in zip(names, parts, strict=True) if part is not None}
+    return Stated(stated)
+
+
+_HOST_FUNCTIONS = (_name_of, _address_of("ipv4", 4), _address_of("ipv6", 16))
+# The value functions of each format's ``read_value``, which make what the suite states.
+_VALUE_FUNCTIONS: dict[str, tuple[Callable[..., Stated], ...]] = {
+    "ipv4": (_octets(4),),
+    "ipv6": (_octets(16),),
+    "cidr4-network": (_network(4),),
+    "cidr6-network": (_network(16),),
+    "eui48": (_octets(6),),
+    "eui64": (_octets(8),),
+    "host-name": (lambda a, u: Stated({"ascii": a, "unicode": u}),),
+    "host": _HOST_FUNCTIONS,
+    "host-port": _HOST_FUNCTIONS,
+    "mailbox": (lambda local, domain: Stated({"local_part": local, "domain": domain}),),
+    "uri-reference": (_reference_of,),
+    "iri-reference": (_reference_of,),
+    "uri-template": (lambda level, names: Stated({"level": level, "variables": list(names)}),),
 }
 
 
@@ -561,18 +591,33 @@ def options_of(case: Case, *, without: frozenset[str] = frozenset()) -> dict[str
     return {name: option for name, option in case.options.items() if name not in without}
 
 
+def format_of(case: Case, **refusals: Any) -> Any:
+    """The format of the case, made of its options and of any refusal given."""
+    return _FORMATS[case.format](**options_of(case), **refusals)
+
+
 def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
     """
     Each read the library has for the case's format, made with its options: its name, the read that
-    raises, the one that answers None, and the one that answers whether. A case that sets no option
-    is asked of the plain reads and of a parser made with none.
+    raises, the one that answers None, and the one that answers whether. A format is asked its read
+    of its own type and its read through the value functions of the suite.
     """
-    if not case.options and case.format in _PLAIN:
+    if case.format in _PLAIN:
         read, attempt, valid = _PLAIN[case.format]
         yield getattr(read, "__qualname__", "read"), read, attempt, valid
-    if case.format in _PARSERS:
-        parser = _PARSERS[case.format](**options_of(case))
-        yield f"{type(parser).__name__}.parse", parser.parse, parser.try_parse, parser.is_valid
+        return
+    fmt = format_of(case)
+    name = type(fmt).__name__
+    yield f"{name}.read", fmt.read, fmt.try_read, fmt.is_valid
+    functions = _VALUE_FUNCTIONS[case.format]
+
+    def read_value(text: str, pos: int, endpos: int) -> Any:
+        return fmt.read_value(text, *functions, pos, endpos)
+
+    def try_read_value(text: str, pos: int, endpos: int) -> Any:
+        return fmt.try_read_value(text, *functions, pos, endpos)
+
+    yield f"{name}.read_value", read_value, try_read_value, fmt.is_valid
 
 
 # A case is asked of its text alone, and of its text in a larger one whose characters on either side
@@ -597,6 +642,8 @@ def host_value(host: Any) -> dict[str, Any]:
 
 def value_of(fmt: str, value: Any) -> Any:
     """What a read answered, as the suite states a value."""
+    if isinstance(value, Stated):
+        return value.value
     expected: type | tuple[type, ...]
     match fmt:
         case "ipv4" | "ipv6":
@@ -645,33 +692,42 @@ def value_of(fmt: str, value: Any) -> Any:
     raise AssertionError(f"no value of {fmt}")
 
 
-def _written(fmt: str, value: Any) -> str:
-    """The text that the library writes for a value that a read answered."""
+def _value_parts(fmt: str, value: Any) -> tuple[Any, ...] | None:
+    """The parts that a format's ``write_value`` takes for a value read, where it has one."""
     match fmt:
         case "ipv4" | "ipv6":
-            return address_text(value)
-        case "cidr4" | "cidr6" | "cidr4-network" | "cidr6-network":
-            return network_text(value)
-        case "eui48":
-            return eui48_text(value)
-        case "eui64":
-            return eui64_text(value)
-        case "host-name":
-            return str(value)
-        case "host":
-            return host_text(value)
-        case "host-port":
-            return str(value)
+            return (int(value),)
+        case "cidr4-network" | "cidr6-network":
+            return int(value.network_address), value.prefixlen
+        case "eui48" | "eui64":
+            return (int.from_bytes(value),)
+    return None
+
+
+def _written(case: Case, value: Any) -> list[str]:
+    """
+    The texts that the library writes for a value that a read answered: the format's ``write``,
+    which is the text, and its ``write_value``, of the value's parts, where it has one. A text that
+    is no format's is written as before.
+    """
+    match case.format:
+        case "cidr4" | "cidr6":
+            return [network_text(value)]
         case "punycode":
-            return encode_punycode(value)
-    raise AssertionError(f"no writer of {fmt}")
+            return [encode_punycode(value)]
+    fmt = format_of(case)
+    written = [fmt.write(value)]
+    parts = _value_parts(case.format, value)
+    if parts is not None:
+        written.append(fmt.write_value(*parts))
+    return written
 
 
 def judge(case: Case) -> list[str]:
     """What the library answers that the case does not state, a line for each entry point."""
     if isinstance(case.outcome, NoParser):
         try:
-            _PARSERS[case.format](**options_of(case))
+            format_of(case)
         except ValueError:
             return []
         except Exception as error:  # whatever else is raised fails the case, and not the run
@@ -684,13 +740,13 @@ def judge(case: Case) -> list[str]:
     text = case.text
     failures: list[str] = []
     wanted = _expected(case, 0)
+    larger = _BEFORE + text + _AFTER
+    start = len(_BEFORE)
+    expected = _expected(case, start)
     for name, read, attempt, valid in _reads(case):
         answer = _answer(case.format, read, text, 0, len(text))
         if answer != wanted:
             failures.append(f"read: {name}: {answer}, and not {wanted}")
-        larger = _BEFORE + text + _AFTER
-        start = len(_BEFORE)
-        expected = _expected(case, start)
         answer = _answer(case.format, read, larger, start, start + len(text))
         if answer != expected:
             failures.append(f"range: {name} in a larger text: {answer}, and not {expected}")
@@ -699,10 +755,195 @@ def judge(case: Case) -> list[str]:
             failures.append(f"try: {name}, the read that answers None: {tried}")
         if valid(text, 0, len(text)) is not (wanted[0] == "read"):
             failures.append(f"valid: is_valid of {name}: {wanted[0] != 'read'}")
-    failures += _judge_violation(case)
+    if case.format in _FORMATS:
+        failures += _asked("text", _judge_text, case, larger, start)
+        failures += _asked("refusal", _judge_refusals, case, larger, start)
+        failures += _asked("value", _judge_value, case)
     if isinstance(case.outcome, Accepted):
-        failures += _judge_accepted(case, case.outcome)
+        failures += _asked("written", _judge_accepted, case, case.outcome)
     return failures
+
+
+def _asked(name: str, judgement: Callable[..., list[str]], *given: Any) -> list[str]:
+    """A judgement of the case, whose exception fails it under its name, after the reads."""
+    try:
+        return judgement(*given)
+    except Exception as error:  # a judgement that raises fails the case, and the others are asked
+        return [f"{name}: raised {error!r}"]
+
+
+def _judge_text(case: Case, larger: str, start: int) -> list[str]:
+    """The text as given: ``read_str`` of the range and ``write_str`` answer as the read does."""
+    assert case.text is not None
+    text = case.text
+    fmt = format_of(case)
+    end = start + len(text)
+    failures: list[str] = []
+    wanted = _expected(case, 0)
+    if wanted[0] == "read":
+        for name, answer in (
+            ("read_str", fmt.read_str(larger, start, end)),
+            ("try_read_str", fmt.try_read_str(larger, start, end)),
+            ("write_str", fmt.write_str(text)),
+        ):
+            if answer != text or type(answer) is not str:
+                failures.append(f"text: {name} answered {answer!a}, and not the text")
+        if not fmt.is_writable_str(text):
+            failures.append("text: is_writable_str of a text read is False")
+        return failures
+    if fmt.try_read_str(larger, start, end) is not None:
+        failures.append("text: try_read_str answered a text refused")
+    if fmt.is_writable_str(text):
+        failures.append("text: is_writable_str of a text refused is True")
+    for name, read, at in (
+        ("read_str", lambda t, p, e: Stated(fmt.read_str(larger, start, end)), start),
+        ("write_str", lambda t, p, e: Stated(fmt.write_str(text)), 0),
+    ):
+        answer = _answer(case.format, read, text, 0, len(text))
+        if answer != _expected(case, at):
+            failures.append(f"text: {name} refused {answer}, and not {_expected(case, at)}")
+    return failures
+
+
+class Recorded(Exception):
+    """What the caller's refusal answers: the method called, and all that it was handed."""
+
+    def __init__(self, method: str, handed: tuple[Any, ...]) -> None:
+        super().__init__(method)
+        self.method = method
+        self.handed = handed
+
+
+class Recorder:
+    """A refusal of the caller's that records each call, for a read or a write, as ``Recorded``."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __getattr__(self, method: str) -> Callable[..., Recorded]:
+        if method.startswith("_"):
+            raise AttributeError(method)
+
+        def refuse(*handed: Any) -> Recorded:
+            self.calls.append(method)
+            return Recorded(method, handed)
+
+        return refuse
+
+
+def _recorded(error: Recorded, fmt: Any, at: int) -> tuple[object, ...]:
+    """What a refusal of the caller's was handed, as ``_expected`` states an answer: the figures
+    it was handed are judged here, and a fault is answered in their place."""
+    method, handed = error.method, error.handed
+    if handed[0] is not fmt:
+        return ("raised", f"{method} was handed {handed[0]!r}, and not the format")
+    rest = handed[1:]
+    if method == "syntax":
+        return ("refused", rest[0], rest[1])
+    if method == "host_bits":
+        return ("broken", "ZERO_HOST_BITS")
+    constraint = rest[0]
+    if method in ("length", "bound"):
+        figure, bound = rest[1], rest[2]
+        held = getattr(fmt, constraint.lower())
+        past = figure < bound if constraint.startswith("MIN_") else figure > bound
+        if bound != held or not past:
+            return ("raised", f"{method} was handed {figure} and {bound}, and the format {held}")
+        if method == "length" and figure != at:
+            return ("raised", f"length was handed a count of {figure}, and not {at}")
+    return ("broken", constraint)
+
+
+def _judge_refusals(case: Case, larger: str, start: int) -> list[str]:
+    """
+    A format of the caller's refusals: a refused read raises what the read refusal answers, handed
+    the very text, the range and the format, and why; a refused write, what the write refusal
+    answers, handed the text; and a quiet read and a check call neither.
+    """
+    assert case.text is not None
+    text = case.text
+    reading, writing = Recorder(), Recorder()
+    fmt = format_of(case, read_refusal=reading, write_refusal=writing)
+    end = start + len(text)
+    fmt.try_read(larger, start, end)
+    fmt.is_valid(larger, start, end)
+    fmt.try_read_str(larger, start, end)
+    fmt.is_writable_str(text)
+    if reading.calls or writing.calls:
+        return [f"refusal: a quiet read called {reading.calls + writing.calls}"]
+    wanted = _expected(case, start)
+    if wanted[0] == "read":
+        return []
+    failures: list[str] = []
+    try:
+        fmt.read(larger, start, end)
+        failures.append("refusal: the read answered a text refused")
+    except Recorded as error:
+        if error.handed[:3] != (larger, start, end) or error.handed[0] is not larger:
+            failures.append(f"refusal: {error.method} was handed another text or range")
+        count = code_point_length(text)
+        answer = _recorded(Recorded(error.method, error.handed[3:]), fmt, count)
+        if answer != wanted:
+            failures.append(f"refusal: the read's refusal was handed {answer}, and not {wanted}")
+    try:
+        fmt.write_str(text)
+        failures.append("refusal: the write wrote a text refused")
+    except Recorded as error:
+        handed = error.handed
+        if error.method == "length":
+            # A length is handed no text, and the count of the text it was given.
+            answer = _recorded(error, fmt, code_point_length(text))
+        elif handed[0] is not text:
+            answer = ("raised", f"{error.method} was handed another text")
+        else:
+            answer = _recorded(Recorded(error.method, handed[1:]), fmt, 0)
+        if answer != _expected(case, 0):
+            failures.append(f"refusal: the write's refusal was handed {answer}")
+    return failures
+
+
+def _judge_value(case: Case) -> list[str]:
+    """
+    The judgement of a value by the format's options: a value read with no option on the value is
+    written by the format, or refused for the constraint the case names. A network with host bits
+    is held as its parts, since the host's network holds none.
+    """
+    assert case.text is not None
+    if isinstance(case.outcome, Refused):
+        return []
+    if isinstance(case.outcome, Broken) and case.outcome.constraint not in _VALUE_OPTIONS:
+        # A length is of a text, and ``_judge_text`` asks it of the write.
+        return []
+    fmt = format_of(case)
+    wanted = case.outcome.constraint.upper() if isinstance(case.outcome, Broken) else None
+    if case.format in _WITH_HOST_BITS:
+        interface = _WITH_HOST_BITS[case.format](case.text)
+        if interface is None:
+            return ["value: the text is not read without the options on the value"]
+        parts = (int(interface.ip), interface.network.prefixlen)
+
+        def write() -> str:
+            return str(fmt.write_value(*parts))
+
+        writable = fmt.is_writable_value(*parts)
+    else:
+        value = format_of(replace(case, options=options_of(case, without=_VALUE_OPTIONS))).try_read(
+            case.text
+        )
+        if value is None:
+            return ["value: the text is not read without the options on the value"]
+
+        def write() -> str:
+            return str(fmt.write(value))
+
+        writable = fmt.is_writable(value)
+    if writable is not (wanted is None):
+        return [f"value: is_writable answered {writable}"]
+    try:
+        write()
+    except InternetConstraintError as error:
+        return [] if error.constraint == wanted else [f"value: refused for {error.constraint}"]
+    return [] if wanted is None else [f"value: written, and not refused for {wanted}"]
 
 
 def _judge_written_value(case: Case) -> list[str]:
@@ -727,26 +968,34 @@ def _judge_written_value(case: Case) -> list[str]:
     return []
 
 
+def _one(texts: list[str]) -> str:
+    """The text that every write of a value wrote, or what tells them apart."""
+    return texts[0] if len(set(texts)) == 1 else f"the writes differ: {texts!a}"
+
+
 def _write_value(fmt: str, value: Any) -> str:
     match fmt:
-        case "ipv4":
-            return address_text(IPv4Address(bytes.fromhex(value)))
-        case "ipv6":
-            return address_text(IPv6Address(bytes.fromhex(value)))
+        case "ipv4" | "ipv6":
+            octets = bytes.fromhex(value)
+            address = Ipv4AddressFormat if fmt == "ipv4" else Ipv6AddressFormat
+            made: Any = IPv4Address(octets) if fmt == "ipv4" else IPv6Address(octets)
+            plain = address.STANDARD
+            return _one([plain.write(made), plain.write_value(int.from_bytes(octets))])
         case "cidr4":
             octets = bytes.fromhex(value["address"])
             return network_text(IPv4Interface((int.from_bytes(octets), value["prefix_length"])))
         case "cidr6":
             octets = bytes.fromhex(value["address"])
             return network_text(IPv6Interface((int.from_bytes(octets), value["prefix_length"])))
-        case "eui48":
-            return eui48_text(bytes.fromhex(value))
-        case "eui64":
-            return eui64_text(bytes.fromhex(value))
+        case "eui48" | "eui64":
+            eui = EuiFormat(width=fmt)
+            octets = bytes.fromhex(value)
+            return _one([eui.write(octets), eui.write_int(int.from_bytes(octets))])
         case "punycode":
             return encode_punycode(value)
         case "uri-template-expansion":
-            return UriTemplate.parse(value["template"]).expand(_variables(value["variables"]))
+            template = UriTemplateFormat.STANDARD.read(value["template"])
+            return template.expand(_variables(value["variables"]))
     raise AssertionError(f"no value of {fmt}")
 
 
@@ -775,51 +1024,29 @@ def _variables(stated: dict[str, Any]) -> dict[str, Any]:
     return made
 
 
-def _judge_violation(case: Case) -> list[str]:
-    """The judgement of the value by the options: it names what the case does, or nothing."""
-    assert case.text is not None
-    if case.format not in _PARSERS:
-        return []
-    if isinstance(case.outcome, Broken) and case.outcome.constraint not in _VALUE_OPTIONS:
-        # A length is of a text, and no value is judged.
-        return []
-    if isinstance(case.outcome, Refused):
-        return []
-    parser = _PARSERS[case.format](**options_of(case))
-    reader = _VALUE_READ.get(case.format)
-    if reader is None:
-        reader = _PARSERS[case.format](**options_of(case, without=_VALUE_OPTIONS)).try_parse
-    value = reader(case.text)
-    if value is None:
-        return ["violation: the text is not read without the options on the value"]
-    broken = parser.violation(value)
-    wanted = case.outcome.constraint.upper() if isinstance(case.outcome, Broken) else None
-    return [] if broken == wanted else [f"violation: {broken!r}, and not {wanted!r}"]
-
-
 def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     assert case.text is not None
     if case.format not in FORMATS or not FORMATS[case.format].writes:
         return []
     WRITTEN[case.id] += 1
-    if case.format in _PARSERS:
-        value = _PARSERS[case.format](**options_of(case)).try_parse(case.text)
-    else:
+    if case.format in _PLAIN:
         value = _PLAIN[case.format][1](case.text)
+    else:
+        value = format_of(case).try_read(case.text)
     if value is None:
         return ["written: the text is not read"]
-    failures = []
-    written = _written(case.format, value)
-    if written != accepted.written:
-        failures.append(f"written: {written!a}, and not {accepted.written!a}")
+    failures = [
+        f"written: {written!a}, and not {accepted.written!a}"
+        for written in _written(case, value)
+        if written != accepted.written
+    ]
     # The text written is read again, with no option, and is the same, with one hash.
-    plain = _PLAIN.get(case.format) or _PLAIN[case.format.removesuffix("-network")]
+    plain = _PLAIN[case.format][0] if case.format in _PLAIN else _FORMATS[case.format]().read
     try:
-        reread = plain[0](accepted.written or "")
+        reread = plain(accepted.written or "")
     except ValueError:
         return [*failures, "again: the written text is not read"]
-    again = value_of(case.format, reread) if case.format not in _VALUE_READ else None
-    if again is not None and again != value_of(case.format, value):
+    if value_of(case.format, reread) != value_of(case.format, value):
         failures.append(f"again: the written text is read as {reread!r}")
     return failures
 

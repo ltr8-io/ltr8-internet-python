@@ -7,7 +7,7 @@ the whole text's start. No message quotes a character of the text: ``test_refusa
 import ast
 import re
 from collections.abc import Callable
-from ipaddress import ip_network
+from ipaddress import IPv6Address, ip_network
 from pathlib import Path
 from typing import get_args
 
@@ -15,26 +15,35 @@ import pytest
 
 import ltr8.internet as library
 from ltr8.internet import (
-    HostName,
-    HostNameParser,
+    EuiFormat,
+    HostNameFormat,
     HostPort,
-    HostPortParser,
+    HostPortFormat,
     InternetConstraintError,
     InternetSyntaxError,
-    IPv4AddressParser,
-    IPv4NetworkParser,
-    IPv6AddressParser,
-    IPv6NetworkParser,
-    IriParser,
-    MailboxParser,
-    UriParser,
-    UriTemplate,
+    InternetTextError,
+    Ipv4AddressFormat,
+    Ipv4NetworkFormat,
+    Ipv6AddressFormat,
+    Ipv6NetworkFormat,
+    IriFormat,
+    MailboxFormat,
     UriTemplateExpansionError,
-    UriTemplateParser,
+    UriTemplateFormat,
 )
-from ltr8.internet._errors import Constraint
+from ltr8.internet._errors import Constraint, InternetTextReason
 from tests.suite_reader import Refused
-from tests.test_conformance_suite import _AFTER, _BEFORE, _PLAIN, DECLARED, _cases
+from tests.test_conformance_suite import (
+    _AFTER,
+    _BEFORE,
+    _FORMATS,
+    _PLAIN,
+    DECLARED,
+    _cases,
+    format_of,
+)
+
+URI = IriFormat(grammar="uri")
 
 MESSAGES = {
     (
@@ -233,12 +242,12 @@ def test_every_message_is_compared_whole() -> None:
             or not isinstance(case.outcome, Refused)
             or case.value is not None
             or case.options
-            or case.format not in _PLAIN
+            or case.format not in _PLAIN | _FORMATS
             or key not in MESSAGES
             or key in seen
         ):
             continue
-        read = _PLAIN[case.format][0]
+        read = _PLAIN[case.format][0] if case.format in _PLAIN else format_of(case).read
         start = len(_BEFORE)
         error = _refusal(
             read, _BEFORE + str(case.text) + _AFTER, start, start + len(str(case.text))
@@ -261,63 +270,63 @@ def _constraint(call: Callable[[], object]) -> InternetConstraintError:
 # what is true of the text: an option that refuses a fragment is broken by a text that has one.
 CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
     "ZERO_HOST_BITS": (
-        lambda: IPv4NetworkParser().parse("10.0.0.1/8"),
+        lambda: Ipv4NetworkFormat().read("10.0.0.1/8"),
         "the network has a bit set past its prefix",
     ),
     "MIN_PREFIX": (
-        lambda: IPv4NetworkParser(min_prefix=8).parse("0.0.0.0/4"),
+        lambda: Ipv4NetworkFormat(min_prefix=8).read("0.0.0.0/4"),
         "the prefix length is below min_prefix",
     ),
     "MAX_PREFIX": (
-        lambda: IPv4NetworkParser(max_prefix=8).parse("10.0.0.0/9"),
+        lambda: Ipv4NetworkFormat(max_prefix=8).read("10.0.0.0/9"),
         "the prefix length is above max_prefix",
     ),
     "WITHIN": (
-        lambda: IPv4AddressParser(within=["10.0.0.0/8"]).parse("11.0.0.1"),
+        lambda: Ipv4AddressFormat(within=["10.0.0.0/8"]).read("11.0.0.1"),
         "the value is inside none of the networks of within",
     ),
     "EXCLUDING": (
-        lambda: IPv4AddressParser(excluding=["10.0.0.0/8"]).parse("10.0.0.1"),
+        lambda: Ipv4AddressFormat(excluding=["10.0.0.0/8"]).read("10.0.0.1"),
         "the value is inside a network of excluding",
     ),
     "ALLOW_IDN": (
-        lambda: HostNameParser(allow_idn=False).parse("xn--bcher-kva.de"),
+        lambda: HostNameFormat(allow_idn=False).read("xn--bcher-kva.de"),
         "the name holds an A-label or a U-label, which allow_idn refuses",
     ),
     "MIN_LENGTH": (
-        lambda: UriParser(min_length=5).parse("a:b"),
+        lambda: IriFormat(grammar="uri", min_length=5).read("a:b"),
         "the text is shorter than min_length, 5 code points",
     ),
     "MAX_LENGTH": (
-        lambda: UriParser(max_length=2).parse("a:b"),
+        lambda: IriFormat(grammar="uri", max_length=2).read("a:b"),
         "the text is longer than max_length, 2 code points",
     ),
     "ALLOW_RELATIVE": (
-        lambda: UriParser(allow_relative=False).parse("/a"),
+        lambda: IriFormat(grammar="uri", allow_relative=False).read("/a"),
         "the reference has no scheme, which allow_relative refuses",
     ),
     "SCHEMES": (
-        lambda: UriParser(schemes=["x"]).parse("a:b"),
+        lambda: IriFormat(grammar="uri", schemes=["x"]).read("a:b"),
         "the scheme is none of the schemes",
     ),
     "ALLOW_FRAGMENT": (
-        lambda: IriParser(allow_fragment=False).parse("a#b"),
+        lambda: IriFormat(allow_fragment=False).read("a#b"),
         "the reference has a fragment, which allow_fragment refuses",
     ),
     "MAX_LEVEL": (
-        lambda: UriTemplateParser(max_level=1).parse("{+a}"),
+        lambda: UriTemplateFormat(max_level=1).read("{+a}"),
         "the template is of a level above max_level",
     ),
     "ALLOW_NO_PORT": (
-        lambda: HostPortParser(allow_no_port=False).parse("a"),
+        lambda: HostPortFormat(allow_no_port=False).read("a"),
         "the text has no port, which allow_no_port refuses",
     ),
     "MIN_PORT": (
-        lambda: HostPortParser(min_port=10).parse("a:5"),
+        lambda: HostPortFormat(min_port=10).read("a:5"),
         "the port is below min_port",
     ),
     "MAX_PORT": (
-        lambda: HostPortParser(max_port=10).parse("a:50"),
+        lambda: HostPortFormat(max_port=10).read("a:50"),
         "the port is above max_port",
     ),
 }
@@ -346,7 +355,7 @@ def test_every_constraint_is_covered() -> None:
 
 
 def test_an_expansion_refusal_says_what_the_variable_holds_and_where() -> None:
-    plain = UriTemplate.parse("{a:3}")
+    plain = UriTemplateFormat.STANDARD.read("{a:3}")
     with pytest.raises(UriTemplateExpansionError) as prefix:
         plain.expand({"a": ["x"]})
     assert str(prefix.value) == (
@@ -361,7 +370,7 @@ def test_an_expansion_refusal_says_what_the_variable_holds_and_where() -> None:
 
 
 def test_an_expansion_index_is_the_variables_after_its_operator() -> None:
-    template = UriTemplate.parse("x{+a:3}{?b,c:2}")
+    template = UriTemplateFormat.STANDARD.read("x{+a:3}{?b,c:2}")
     with pytest.raises(UriTemplateExpansionError) as first:
         template.expand({"a": ["x"]})
     assert first.value.index == 3
@@ -371,132 +380,157 @@ def test_an_expansion_index_is_the_variables_after_its_operator() -> None:
 
 
 OPTION_MESSAGES: dict[str, tuple[Callable[[], object], type[Exception], str]] = {
-    "min below 0": (lambda: UriParser(min_length=-1), ValueError, "min_length is below 0"),
+    "min below 0": (lambda: IriFormat(min_length=-1), ValueError, "min_length is below 0"),
     "max below the floor": (
-        lambda: MailboxParser(allow_dot_atom_domain=True, max_length=0),
+        lambda: MailboxFormat(allow_dot_atom_domain=True, max_length=0),
         ValueError,
         "max_length is below 1",
     ),
     "max above the bound": (
-        lambda: UriParser(max_length=65537),
+        lambda: IriFormat(max_length=65537),
         ValueError,
         "max_length is above 65536, the upper bound",
     ),
     "min above max": (
-        lambda: UriParser(min_length=5, max_length=2),
+        lambda: IriFormat(min_length=5, max_length=2),
         ValueError,
         "min_length is above max_length, set or by default",
     ),
     "length without dot atoms": (
-        lambda: MailboxParser(max_length=5),
+        lambda: MailboxFormat(max_length=5),
         ValueError,
         "min_length and max_length are options of allow_dot_atom_domain",
     ),
     "empty within": (
-        lambda: IPv4AddressParser(within=[]),
+        lambda: Ipv4AddressFormat(within=[]),
         ValueError,
         "within is empty, and admits nothing",
     ),
     "a text that is no network": (
-        lambda: IPv4AddressParser(within=["x"]),
+        lambda: Ipv4AddressFormat(within=["x"]),
         ValueError,
         "within holds a text that is no network of the family",
     ),
     "a network of the other family": (
-        lambda: IPv4AddressParser(within=[ip_network("::/0")]),
+        lambda: Ipv4AddressFormat(within=[ip_network("::/0")]),
         ValueError,
         "within holds a network of the other family",
     ),
     "a length that is no int": (
-        lambda: UriParser(min_length="1"),  # type: ignore[arg-type]
+        lambda: IriFormat(min_length="1"),  # type: ignore[arg-type]
         TypeError,
         "min_length must be an int, not str",
     ),
     "a flag that is no bool": (
-        lambda: UriParser(allow_relative=1),  # type: ignore[arg-type]
+        lambda: IriFormat(allow_relative=1),  # type: ignore[arg-type]
         TypeError,
         "allow_relative must be a bool, not int",
     ),
     "a scheme that is no str": (
-        lambda: UriParser(schemes=[1]),  # type: ignore[list-item]
+        lambda: IriFormat(schemes=[1]),  # type: ignore[list-item]
         TypeError,
         "schemes holds a int, and no str",
     ),
     "one scheme as a str": (
-        lambda: UriParser(schemes="a"),
+        lambda: IriFormat(schemes="a"),
         TypeError,
         "schemes must be an iterable of str, not str",
     ),
     "min port above max port": (
-        lambda: HostPortParser(min_port=5, max_port=2),
+        lambda: HostPortFormat(min_port=5, max_port=2),
         ValueError,
         "min_port is above max_port",
     ),
     "port above 65535": (
-        lambda: HostPortParser(min_port=70000),
+        lambda: HostPortFormat(min_port=70000),
         ValueError,
         "min_port is outside 0 to 65535",
     ),
     "a port of a value": (
-        lambda: HostPort(HostName.parse("a"), 70000),
+        lambda: HostPort(HostNameFormat.STANDARD.read("a"), 70000),
         ValueError,
         "port is outside 0 to 65535",
     ),
     "min prefix above max prefix": (
-        lambda: IPv4NetworkParser(min_prefix=8, max_prefix=4),
+        lambda: Ipv4NetworkFormat(min_prefix=8, max_prefix=4),
         ValueError,
         "min_prefix is above max_prefix",
     ),
     "a prefix past the width of IPv4": (
-        lambda: IPv4NetworkParser(min_prefix=33),
+        lambda: Ipv4NetworkFormat(min_prefix=33),
         ValueError,
         "min_prefix is outside 0 to 32",
     ),
     "a prefix past the width of IPv6": (
-        lambda: IPv6NetworkParser(max_prefix=129),
+        lambda: Ipv6NetworkFormat(max_prefix=129),
         ValueError,
         "max_prefix is outside 0 to 128",
     ),
     "a level past 4": (
-        lambda: UriTemplateParser(max_level=5),
+        lambda: UriTemplateFormat(max_level=5),
         ValueError,
         "max_level is outside 1 to 4",
     ),
     "a level of 0": (
-        lambda: UriTemplateParser(max_level=0),
+        lambda: UriTemplateFormat(max_level=0),
         ValueError,
         "max_level is outside 1 to 4",
     ),
     "empty schemes": (
-        lambda: UriParser(schemes=[]),
+        lambda: IriFormat(schemes=[]),
         ValueError,
         "schemes is empty, and admits nothing",
     ),
     "networks that are no iterable": (
-        lambda: IPv4AddressParser(within=5),  # type: ignore[arg-type]
+        lambda: Ipv4AddressFormat(within=5),  # type: ignore[arg-type]
         TypeError,
         "within must be an iterable of networks, not int",
     ),
     "excluding that is no iterable": (
-        lambda: IPv4NetworkParser(excluding=None.__class__),  # type: ignore[arg-type]
+        lambda: Ipv4NetworkFormat(excluding=None.__class__),  # type: ignore[arg-type]
         TypeError,
         "excluding must be an iterable of networks, not type",
     ),
     "a network that is no network": (
-        lambda: IPv4AddressParser(within=[5]),
+        lambda: Ipv4AddressFormat(within=[5]),
         TypeError,
         "within holds a int, and no network",
     ),
     "a network of a zone": (
-        lambda: IPv6AddressParser(within=[ip_network("fe80::%eth0/64")]),
+        lambda: Ipv6AddressFormat(within=[ip_network("fe80::%eth0/64")]),
         ValueError,
         "a network with a zone identifier is no network of the library",
+    ),
+    "bits past the width": (
+        lambda: Ipv4AddressFormat.STANDARD.write_value(2**32),
+        ValueError,
+        "bits is outside 0 to 2^32 - 1",
+    ),
+    "a part that is no int": (
+        lambda: Ipv4NetworkFormat.STANDARD.write_value(0, True),
+        TypeError,
+        "prefix_length must be an int, not bool",
+    ),
+    "a grammar that is none": (
+        lambda: IriFormat(grammar="url"),  # type: ignore[arg-type]
+        ValueError,
+        "grammar is neither 'iri' nor 'uri'",
+    ),
+    "a width that is none": (
+        lambda: EuiFormat(width="eui32"),  # type: ignore[arg-type]
+        ValueError,
+        "width is neither 'eui48' nor 'eui64'",
+    ),
+    "a refusal that lacks a method": (
+        lambda: IriFormat(read_refusal=object()),  # type: ignore[arg-type]
+        TypeError,
+        "read_refusal has no method syntax, which a refusal answers",
     ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(OPTION_MESSAGES))
-def test_an_option_that_makes_no_parser_says_why(name: str) -> None:
+def test_an_option_that_makes_no_format_says_why(name: str) -> None:
     call, kind, message = OPTION_MESSAGES[name]
     with pytest.raises(kind) as raised:
         call()
@@ -543,3 +577,32 @@ def test_every_option_message_of_the_source_is_compared_whole() -> None:
     for template in sorted(templates):
         pattern = re.compile("^" + re.escape(template).replace(r"\{\}", r".+") + "$")
         assert any(pattern.match(message) for message in compared), template
+
+
+# Each refusal of a value that no text of the form spells, the value that makes it, and its
+# message whole.
+UNWRITABLE: dict[str, tuple[Callable[[], object], str]] = {
+    "SCOPED_ADDRESS": (
+        lambda: Ipv6AddressFormat.STANDARD.write(IPv6Address("fe80::1%eth0")),
+        "the value is an IPv6 address with a zone identifier, which no text of the form holds",
+    ),
+    "EUI_WIDTH": (
+        lambda: EuiFormat.STANDARD.write(bytes(8)),
+        "the value is an EUI of another width than the format's",
+    ),
+    "PREFIX_LENGTH": (
+        lambda: Ipv4NetworkFormat.STANDARD.write_value(0, 33),
+        "the prefix length is outside 0 to the width of the family's address",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(UNWRITABLE))
+def test_every_unwritable_message_is_compared_whole(name: str) -> None:
+    call, message = UNWRITABLE[name]
+    with pytest.raises(InternetTextError) as raised:
+        call()
+    assert raised.value.reason == name
+    assert str(raised.value) == message
+    assert raised.value.args == (message, name)
+    assert set(UNWRITABLE) == set(get_args(InternetTextReason))

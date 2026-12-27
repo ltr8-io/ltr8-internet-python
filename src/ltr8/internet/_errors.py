@@ -93,6 +93,8 @@ HostPortReason: TypeAlias = Literal[
     "PORT",
     "PORT_RANGE",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+InternetTextReason: TypeAlias = Literal["SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "ZERO_HOST_BITS",
@@ -125,9 +127,10 @@ class Fail:
 
 class InternetError(ValueError):
     """
-    Raised by every read that refuses, and by a parser that is made with options that admit
-    nothing. A refusal of a text is an ``InternetSyntaxError`` and one by an option an
-    ``InternetConstraintError``.
+    Raised by every read of a format that refuses, by default, and by every write that refuses a
+    text or a value its read would refuse. A refusal of a text is an ``InternetSyntaxError`` and
+    one by an option an ``InternetConstraintError``. Each base keeps the name it had in
+    1.0, when a parser raised it.
     """
 
 
@@ -226,9 +229,9 @@ class InternetSyntaxError[R: str](InternetError):
 
 class InternetConstraintError(InternetError):
     """
-    Raised when a parser reads a text that its options or its rule refuse. The refusal holds
-    nothing of the text and no value: a caller who wants the value reads the text with no option on
-    it and asks ``violation`` of the parser.
+    Raised when a format reads, or writes, a text that its options or its rule refuse. The refusal
+    holds nothing of the text and no value: a caller who wants the value reads the text with no
+    option on it and asks ``is_writable_value`` or the like of the format.
 
     Attributes:
         constraint: The option or the rule broken, in upper case as the option is named.
@@ -264,31 +267,31 @@ class _LengthBoundedConstraintError(InternetConstraintError):
 
 
 class AddressConstraintError(InternetConstraintError, AddressParserError):
-    """Raised when an address is one that a parser's ``within`` or ``excluding`` refuses."""
+    """Raised when an address is one that a format's ``within`` or ``excluding`` refuses."""
 
 
 class NetworkConstraintError(InternetConstraintError, NetworkParserError):
-    """Raised when a network parser reads a network that its rule or its options refuse."""
+    """Raised when a network format reads a network that its rule or its options refuse."""
 
 
 class HostNameConstraintError(InternetConstraintError, HostParserError):
-    """Raised when a host name parser reads a name that its ``allow_idn`` refuses."""
+    """Raised when a host name format reads a name that its ``allow_idn`` refuses."""
 
 
 class IriConstraintError(_LengthBoundedConstraintError, IriParserError):
-    """Raised when a reference parser refuses a text for its length or a reference for an option."""
+    """Raised when a reference format refuses a text for its length or a reference for an option."""
 
 
 class MailboxConstraintError(_LengthBoundedConstraintError, MailboxParserError):
-    """Raised when a mailbox parser refuses a text for its length."""
+    """Raised when a mailbox format refuses a text for its length."""
 
 
 class UriTemplateConstraintError(_LengthBoundedConstraintError, UriTemplateParserError):
-    """Raised when a template parser refuses a text for its length or a template for its level."""
+    """Raised when a template format refuses a text for its length or a template for its level."""
 
 
 class HostPortConstraintError(InternetConstraintError, HostPortParserError):
-    """Raised when a host and port parser refuses a host and port for an option."""
+    """Raised when a host and port format refuses a host and port for an option."""
 
 
 class AddressSyntaxError(InternetSyntaxError[AddressReason], AddressParserError):
@@ -400,6 +403,27 @@ class HostPortSyntaxError(InternetSyntaxError[HostPortReason], HostPortParserErr
     Where the host is what was refused, ``__cause__`` is the ``HostSyntaxError`` of the host, which
     holds nothing of the text either.
     """
+
+
+class InternetTextError(ValueError):
+    """
+    Raised by a write of a value that no text of the form spells, by default: an IPv6 address with
+    a zone identifier, an EUI of another width than the format's, or a prefix length outside 0 to
+    the width of the family. It holds nothing of the value, and no index, and is no
+    ``InternetError``: the value was never read.
+
+    Attributes:
+        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'`` or ``'PREFIX_LENGTH'``.
+    """
+
+    reason: InternetTextReason
+
+    def __init__(self, message: str, reason: InternetTextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0])
 
 
 class UriTemplateExpansionError(InternetError):
@@ -623,3 +647,18 @@ _PUNYCODE_LIMIT = "the Punycode is longer than 256 code points"
 def expansion_of(reason: ExpansionReason, index: int) -> UriTemplateExpansionError:
     """The refusal of an expansion, raised where it is made."""
     return UriTemplateExpansionError(_EXPANSION[reason].format(index), reason, index)
+
+
+_TEXT: Mapping[str, str] = _table(
+    {
+        "SCOPED_ADDRESS": "the value is an IPv6 address with a zone identifier, which no text of "
+        "the form holds",
+        "EUI_WIDTH": "the value is an EUI of another width than the format's",
+        "PREFIX_LENGTH": "the prefix length is outside 0 to the width of the family's address",
+    }
+)
+
+
+def unwritable_of(reason: InternetTextReason) -> InternetTextError:
+    """The refusal of a value that no text of the form spells, raised where it is made."""
+    return InternetTextError(_TEXT[reason], reason)

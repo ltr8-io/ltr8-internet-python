@@ -20,39 +20,49 @@ from ltr8.unicode_identifier import script_of
 
 import ltr8.internet as library
 from ltr8.internet import (
+    EuiFormat,
+    HostFormat,
     HostName,
-    HostNameParser,
+    HostNameFormat,
     HostPort,
-    HostPortParser,
+    HostPortFormat,
     InternetConstraintError,
     InternetError,
     InternetSyntaxError,
+    InternetTextError,
+    Ipv4AddressFormat,
+    Ipv4NetworkFormat,
+    Ipv6AddressFormat,
+    Ipv6NetworkFormat,
     Iri,
-    IriParser,
+    IriFormat,
     Mailbox,
-    MailboxParser,
-    UriParser,
+    MailboxFormat,
     UriTemplate,
     UriTemplateExpansionError,
-    UriTemplateParser,
+    UriTemplateFormat,
     address_text,
-    host_text,
     idna_bidi_violation,
     idna_character_violation,
     idna_has_right_to_left,
     idna_property,
-    is_ipv4,
-    parse_host,
-    parse_ipv4,
     parse_ipv4_network,
-    parse_ipv6,
     parse_ipv6_network,
-    parse_uri,
-    try_parse_ipv4,
-    try_parse_ipv6,
     try_parse_ipv6_network,
 )
 
+IPV4 = Ipv4AddressFormat.STANDARD
+IPV6 = Ipv6AddressFormat.STANDARD
+NETWORK4 = Ipv4NetworkFormat.STANDARD
+EUI48 = EuiFormat.STANDARD
+EUI64 = EuiFormat(width="eui64")
+NAME = HostNameFormat.STANDARD
+HOST = HostFormat.STANDARD
+HOST_PORT = HostPortFormat.STANDARD
+MAILBOX = MailboxFormat.STANDARD
+URI = IriFormat(grammar="uri")
+IRI = IriFormat.STANDARD
+TEMPLATE = UriTemplateFormat.STANDARD
 SRC = Path(__file__).resolve().parent.parent / "src" / "ltr8" / "internet"
 # Aliases of types, which are no class and have no module of their own.
 TYPES = {"Host", "Constraint", "PunycodeLimit"} | {
@@ -63,7 +73,7 @@ PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
 
 def test_the_surface_is_what_all_names() -> None:
     assert library.__all__ == sorted(library.__all__)
-    assert len(set(library.__all__)) == len(library.__all__) == 96
+    assert len(set(library.__all__)) == len(library.__all__) == 75
     for name, thing in PUBLIC:
         if name not in TYPES:
             assert thing.__module__ == "ltr8.internet", name
@@ -75,24 +85,47 @@ def test_the_surface_is_what_all_names() -> None:
 
 # The public members of each public class, held exactly: a member added or lost is seen here, and
 # a caller's code is written against these names. An exception's are those of an instance.
-_P = ("is_valid", "parse", "try_parse")
-_OPTIONS = ("excluding", "within")
+_READS = (
+    "is_valid",
+    "read",
+    "read_str",
+    "read_value",
+    "try_read",
+    "try_read_str",
+    "try_read_value",
+)
+_WRITES = ("is_writable", "is_writable_str", "write", "write_str")
+_FORMAT = (
+    *_READS,
+    *_WRITES,
+    "DEFAULT_READ_REFUSAL",
+    "DEFAULT_WRITE_REFUSAL",
+    "ReadRefusal",
+    "STANDARD",
+    "WriteRefusal",
+)
+_VALUES = ("is_writable_value", "write_value")
+_NETWORKS = ("excluding", "within")
+_LENGTHS = ("max_length", "min_length")
 MEMBERS: dict[str, tuple[str, ...]] = {
-    "HostName": ("ascii", "unicode", *_P),
-    "HostNameParser": ("allow_idn", "violation", *_P),
-    "HostPort": ("host", "port", *_P),
-    "HostPortParser": (
-        "allow_idn",
-        "allow_no_port",
-        "max_port",
-        "min_port",
-        "violation",
-        *_P,
+    "EuiFormat": (
+        *_FORMAT,
+        *_VALUES,
+        "is_writable_int",
+        "read_int",
+        "try_read_int",
+        "width",
+        "write_int",
     ),
-    "IPv4AddressParser": (*_OPTIONS, "violation", *_P),
-    "IPv6AddressParser": (*_OPTIONS, "violation", *_P),
-    "IPv4NetworkParser": (*_OPTIONS, "max_prefix", "min_prefix", "violation", *_P),
-    "IPv6NetworkParser": (*_OPTIONS, "max_prefix", "min_prefix", "violation", *_P),
+    "Ipv4AddressFormat": (*_FORMAT, *_VALUES, *_NETWORKS),
+    "Ipv6AddressFormat": (*_FORMAT, *_VALUES, *_NETWORKS),
+    "Ipv4NetworkFormat": (*_FORMAT, *_VALUES, *_NETWORKS, "max_prefix", "min_prefix"),
+    "Ipv6NetworkFormat": (*_FORMAT, *_VALUES, *_NETWORKS, "max_prefix", "min_prefix"),
+    "HostName": ("ascii", "unicode"),
+    "HostNameFormat": (*_FORMAT, "allow_idn"),
+    "HostFormat": _FORMAT,
+    "HostPort": ("host", "port"),
+    "HostPortFormat": (*_FORMAT, "allow_idn", "allow_no_port", "max_port", "min_port"),
     "Iri": (
         "fragment",
         "host",
@@ -104,35 +137,18 @@ MEMBERS: dict[str, tuple[str, ...]] = {
         "scheme",
         "userinfo",
     ),
-    "IriParser": (
+    "IriFormat": (
+        *_FORMAT,
+        *_LENGTHS,
         "allow_fragment",
         "allow_relative",
-        "max_length",
-        "min_length",
+        "grammar",
         "schemes",
-        "violation",
-        *_P,
     ),
-    "UriParser": (
-        "allow_fragment",
-        "allow_relative",
-        "max_length",
-        "min_length",
-        "schemes",
-        "violation",
-        *_P,
-    ),
-    "Mailbox": ("domain", "local_part", *_P),
-    "MailboxParser": (
-        "allow_dot_atom_domain",
-        "allow_internationalized",
-        "max_length",
-        "min_length",
-        "violation",
-        *_P,
-    ),
-    "UriTemplate": ("expand", "level", "variables", *_P),
-    "UriTemplateParser": ("max_length", "max_level", "min_length", "violation", *_P),
+    "Mailbox": ("domain", "local_part"),
+    "MailboxFormat": (*_FORMAT, *_LENGTHS, "allow_dot_atom_domain", "allow_internationalized"),
+    "UriTemplate": ("expand", "level", "variables"),
+    "UriTemplateFormat": (*_FORMAT, *_LENGTHS, "max_level"),
 }
 
 
@@ -159,17 +175,20 @@ def test_a_refusal_has_exactly_its_public_attributes() -> None:
         return {m for m in dir(error) if not m.startswith("_") and m not in dir(Exception)}
 
     with pytest.raises(library.InternetSyntaxError) as syntax:
-        library.parse_ipv4("x")
+        IPV4.read("x")
     assert attributes(syntax.value) == {"index", "reason"}
     with pytest.raises(library.InternetConstraintError) as constraint:
-        library.UriParser(max_length=1).parse("ab")
+        IriFormat(grammar="uri", max_length=1).read("ab")
     assert attributes(constraint.value) == {"bound", "constraint"}
     with pytest.raises(library.PunycodeLimitError) as limit:
         library.decode_punycode("a" * 257)
     assert attributes(limit.value) == {"bound", "index", "limit"}
     with pytest.raises(library.UriTemplateExpansionError) as expansion:
-        library.UriTemplate.parse("{a:1}").expand({"a": ["x"]})
+        TEMPLATE.read("{a:1}").expand({"a": ["x"]})
     assert attributes(expansion.value) == {"index", "reason"}
+    with pytest.raises(InternetTextError) as unwritable:
+        EUI48.write(b"")
+    assert attributes(unwritable.value) == {"reason"}
 
 
 def test_the_types_of_the_reasons_and_the_constraints_are_public() -> None:
@@ -185,6 +204,7 @@ def test_the_types_of_the_reasons_and_the_constraints_are_public() -> None:
         "UriTemplateReason",
         "ExpansionReason",
         "HostPortReason",
+        "InternetTextReason",
         "Constraint",
     ):
         assert name in library.__all__
@@ -268,26 +288,22 @@ def test_a_value_is_made_by_a_read_alone(made: Callable[[], object]) -> None:
         made()
 
 
-@pytest.mark.parametrize(
-    "cls",
-    [
-        HostName,
-        HostNameParser,
-        HostPort,
-        HostPortParser,
-        Iri,
-        IriParser,
-        Mailbox,
-        MailboxParser,
-        UriParser,
-        UriTemplate,
-        UriTemplateParser,
-        library.IPv4AddressParser,
-        library.IPv6AddressParser,
-        library.IPv4NetworkParser,
-        library.IPv6NetworkParser,
-    ],
-)
+FORMATS: list[type[Any]] = [
+    EuiFormat,
+    Ipv4AddressFormat,
+    Ipv6AddressFormat,
+    Ipv4NetworkFormat,
+    Ipv6NetworkFormat,
+    HostNameFormat,
+    HostFormat,
+    HostPortFormat,
+    MailboxFormat,
+    IriFormat,
+    UriTemplateFormat,
+]
+
+
+@pytest.mark.parametrize("cls", [HostName, HostPort, Iri, Mailbox, UriTemplate, *FORMATS])
 def test_no_class_is_subclassed(cls: type) -> None:
     with pytest.raises(TypeError, match="cannot be subclassed"):
 
@@ -295,16 +311,14 @@ def test_no_class_is_subclassed(cls: type) -> None:
             pass
 
 
-def test_a_value_and_a_parser_do_not_change() -> None:
+def test_a_value_and_a_format_do_not_change() -> None:
     values: list[Any] = [
-        HostName.parse("a.example"),
-        parse_uri("a:b"),
-        Mailbox.parse("a@b.example"),
-        UriTemplate.parse("{a}"),
-        HostPort.parse("a:80"),
-        UriParser(),
-        HostPortParser(),
-        library.IPv4AddressParser(),
+        NAME.read("a.example"),
+        URI.read("a:b"),
+        MAILBOX.read("a@b.example"),
+        TEMPLATE.read("{a}"),
+        HOST_PORT.read("a:80"),
+        *(kind() for kind in FORMATS),
     ]
     for value in values:
         with pytest.raises(AttributeError):
@@ -315,60 +329,79 @@ def test_a_value_and_a_parser_do_not_change() -> None:
             value._text = "x"
 
 
-def test_values_pickle_and_compare_by_what_they_hold() -> None:
+def test_values_and_formats_pickle_and_compare_by_what_they_hold() -> None:
     values: list[Any] = [
-        HostName.parse("B\u00fccher.example"),
-        parse_uri("http://h:80/p?q#f"),
-        library.parse_iri("//h/\u00fc"),
-        Mailbox.parse("a@b.example"),
-        UriTemplate.parse("{+a}/{b*}"),
-        HostPort.parse("[::1]:80"),
-        parse_host("192.0.2.1"),
+        NAME.read("B\u00fccher.example"),
+        URI.read("http://h:80/p?q#f"),
+        IRI.read("//h/\u00fc"),
+        MAILBOX.read("a@b.example"),
+        TEMPLATE.read("{+a}/{b*}"),
+        HOST_PORT.read("[::1]:80"),
+        HOST.read("192.0.2.1"),
         parse_ipv4_network("10.0.0.1/8"),
-        UriParser(schemes=["b", "A"], max_length=9000),
-        UriTemplateParser(max_level=2),
-        MailboxParser(allow_dot_atom_domain=True, min_length=3),
-        HostPortParser(allow_idn=False, min_port=1, max_port=2),
-        library.IPv4NetworkParser(within=["10.0.0.0/8"], excluding=["10.1.0.0/16"]),
-        library.IPv6AddressParser(within=["2001:db8::/32"]),
+        IriFormat(grammar="uri", schemes=["b", "A"], max_length=9000),
+        UriTemplateFormat(max_level=2),
+        MailboxFormat(allow_dot_atom_domain=True, min_length=3),
+        HostPortFormat(allow_idn=False, min_port=1, max_port=2),
+        Ipv4NetworkFormat(within=["10.0.0.0/8"], excluding=["10.1.0.0/16"]),
+        Ipv6AddressFormat(within=["2001:db8::/32"]),
+        EUI64,
+        *(kind.STANDARD for kind in FORMATS),
+        *(kind.DEFAULT_READ_REFUSAL for kind in FORMATS),
+        *(kind.DEFAULT_WRITE_REFUSAL for kind in FORMATS),
     ]
     for value in values:
         again = pickle.loads(pickle.dumps(value))
         assert again == value
         assert hash(again) == hash(value)
         assert repr(again) == repr(value)
-    assert HostName.parse("B\u00dcCHER".lower() + ".example") == HostName.parse(
-        "xn--bcher-kva.example"
-    )
-    assert HostName.parse("a") != "a"
-    assert HostName.parse("a.example") != Mailbox.parse("a@b.example")
+    for kind in FORMATS:
+        assert pickle.loads(pickle.dumps(kind.DEFAULT_READ_REFUSAL)) is kind.DEFAULT_READ_REFUSAL
+        assert repr(kind.DEFAULT_WRITE_REFUSAL) == f"{kind.__name__}.DEFAULT_WRITE_REFUSAL"
+    assert NAME.read("B\u00dcCHER".lower() + ".example") == NAME.read("xn--bcher-kva.example")
+    assert NAME.read("a") != "a"
+    assert NAME.read("a.example") != MAILBOX.read("a@b.example")
+    assert repr(NAME.read("B\u00fccher.example")) == "HostName('b\\xfccher.example')"
+    assert repr(MAILBOX.read("a@b.example")) == "Mailbox('a@b.example')"
+    assert repr(TEMPLATE.read("{a}")) == "UriTemplate('{a}')"
 
 
-def test_resolved_options_make_one_parser() -> None:
-    assert UriParser(max_length=8192) == UriParser()
-    assert UriParser(min_length=0, allow_relative=True) == UriParser()
-    assert UriParser(schemes=["b", "A", "a"]) == UriParser(schemes=("a", "B"))
-    assert UriParser(schemes=["a"]) != IriParser(schemes=["a"])
-    assert UriParser(max_length=9000) != UriParser()
-    assert UriParser(schemes=["a"]) != UriParser(schemes=["b"])
-    assert UriParser(allow_fragment=False) != UriParser()
-    assert HostPortParser(min_port=1) != HostPortParser(min_port=2)
-    assert MailboxParser(allow_internationalized=True) != MailboxParser()
-    assert library.IPv4AddressParser(within=["10.0.0.0/8"]) != library.IPv4AddressParser()
-    assert hash(UriParser(schemes=["b", "a"])) == hash(UriParser(schemes=["a", "b"]))
-    assert UriTemplateParser(max_level=4, max_length=8192) == UriTemplateParser()
-    assert HostPortParser(allow_idn=True, allow_no_port=True) == HostPortParser()
-    assert HostNameParser(allow_idn=True) == HostNameParser()
-    assert MailboxParser(allow_dot_atom_domain=False) == MailboxParser()
-    assert MailboxParser(allow_dot_atom_domain=True, max_length=1024) == MailboxParser(
+def test_resolved_options_make_one_format() -> None:
+    assert IriFormat(max_length=8192) == IriFormat()
+    assert IriFormat(min_length=0, allow_relative=True, grammar="iri") == IriFormat()
+    assert IriFormat(schemes=["b", "A", "a"]) == IriFormat(schemes=("a", "B"))
+    assert URI != IRI
+    assert IriFormat(max_length=9000) != IriFormat()
+    assert IriFormat(schemes=["a"]) != IriFormat(schemes=["b"])
+    assert IriFormat(allow_fragment=False) != IriFormat()
+    assert HostPortFormat(min_port=1) != HostPortFormat(min_port=2)
+    assert MailboxFormat(allow_internationalized=True) != MailboxFormat()
+    assert Ipv4AddressFormat(within=["10.0.0.0/8"]) != Ipv4AddressFormat()
+    assert hash(IriFormat(schemes=["b", "a"])) == hash(IriFormat(schemes=["a", "b"]))
+    assert UriTemplateFormat(max_level=4, max_length=8192) == UriTemplateFormat()
+    assert HostPortFormat(allow_idn=True, allow_no_port=True) == HostPortFormat()
+    assert HostNameFormat(allow_idn=True) == HostNameFormat()
+    assert MailboxFormat(allow_dot_atom_domain=False) == MailboxFormat()
+    assert MailboxFormat(allow_dot_atom_domain=True, max_length=1024) == MailboxFormat(
         allow_dot_atom_domain=True
     )
-    parser = library.IPv4NetworkParser(within=["10.0.0.0/8", "10.0.0.0/8", "9.0.0.0/8"])
-    assert parser == library.IPv4NetworkParser(within=["9.0.0.0/8", "10.0.0.0/8"])
-    assert library.IPv4AddressParser(excluding=[]) == library.IPv4AddressParser()
-    assert repr(UriParser(max_length=9000)) == "UriParser(max_length=9000)"
-    assert repr(UriParser()) == "UriParser()"
-    assert {UriParser(), UriParser(max_length=8192)} == {UriParser()}
+    network = Ipv4NetworkFormat(within=["10.0.0.0/8", "10.0.0.0/8", "9.0.0.0/8"])
+    assert network == Ipv4NetworkFormat(within=["9.0.0.0/8", "10.0.0.0/8"])
+    assert Ipv4AddressFormat(excluding=[]) == Ipv4AddressFormat()
+    assert EuiFormat(width="eui48") == EUI48 != EUI64
+    assert repr(IriFormat(max_length=9000)) == "IriFormat(max_length=9000)"
+    assert repr(URI) == "IriFormat(grammar='uri')"
+    assert repr(IriFormat()) == "IriFormat()"
+    assert {IriFormat(), IriFormat(max_length=8192)} == {IriFormat()}
+    # The library's refusals given by name are no refusals of the caller's.
+    given = IriFormat(
+        read_refusal=IriFormat.DEFAULT_READ_REFUSAL, write_refusal=IriFormat.DEFAULT_WRITE_REFUSAL
+    )
+    assert given == IRI
+    assert repr(given) == "IriFormat()"
+    # A format is equal only to a format of its own class.
+    assert Ipv4AddressFormat() != Ipv6AddressFormat()
+    assert HostFormat() == HOST
 
 
 _LOOSE: Any = library
@@ -377,36 +410,48 @@ _LOOSE: Any = library
 @pytest.mark.parametrize(
     ("make", "error"),
     [
-        (lambda: _LOOSE.UriParser(max_length="8"), TypeError),
-        (lambda: _LOOSE.UriParser(max_length=True), TypeError),
-        (lambda: _LOOSE.UriParser(max_length=1.5), TypeError),
-        (lambda: _LOOSE.UriParser(schemes="http"), TypeError),
-        (lambda: _LOOSE.UriParser(schemes=[b"http"]), TypeError),
-        (lambda: _LOOSE.UriParser(schemes=[1]), TypeError),
-        (lambda: _LOOSE.UriParser(allow_relative=1), TypeError),
-        (lambda: _LOOSE.UriParser(allow_relative="no"), TypeError),
-        (lambda: _LOOSE.UriParser(max_length=65537), ValueError),
-        (lambda: _LOOSE.UriParser(min_length=-1), ValueError),
-        (lambda: _LOOSE.UriParser(schemes=[]), ValueError),
-        (lambda: _LOOSE.UriTemplateParser(max_level=0), ValueError),
-        (lambda: _LOOSE.UriTemplateParser(max_level=True), TypeError),
-        (lambda: _LOOSE.MailboxParser(max_length=5), ValueError),
-        (lambda: _LOOSE.MailboxParser(allow_dot_atom_domain=True, max_length=8193), ValueError),
-        (lambda: _LOOSE.HostPortParser(min_port=65536), ValueError),
-        (lambda: _LOOSE.HostPortParser(min_port=5, max_port=4), ValueError),
-        (lambda: _LOOSE.HostPortParser(min_port=2.0), TypeError),
-        (lambda: _LOOSE.IPv4AddressParser(within="10.0.0.0/8"), TypeError),
-        (lambda: _LOOSE.IPv4AddressParser(within=[b"10.0.0.0/8"]), TypeError),
-        (lambda: _LOOSE.IPv4AddressParser(within=[]), ValueError),
-        (lambda: _LOOSE.IPv4AddressParser(within=["::/0"]), ValueError),
-        (lambda: _LOOSE.IPv4AddressParser(within=[1]), TypeError),
-        (lambda: _LOOSE.IPv4NetworkParser(min_prefix=33), ValueError),
-        (lambda: _LOOSE.IPv4NetworkParser(min_prefix=5, max_prefix=4), ValueError),
-        (lambda: _LOOSE.IPv6NetworkParser(max_prefix=-1), ValueError),
-        (lambda: _LOOSE.IPv6NetworkParser(max_prefix=True), TypeError),
+        (lambda: _LOOSE.IriFormat(max_length="8"), TypeError),
+        (lambda: _LOOSE.IriFormat(max_length=True), TypeError),
+        (lambda: _LOOSE.IriFormat(max_length=1.5), TypeError),
+        (lambda: _LOOSE.IriFormat(schemes="http"), TypeError),
+        (lambda: _LOOSE.IriFormat(schemes=[b"http"]), TypeError),
+        (lambda: _LOOSE.IriFormat(schemes=[1]), TypeError),
+        (lambda: _LOOSE.IriFormat(allow_relative=1), TypeError),
+        (lambda: _LOOSE.IriFormat(allow_relative="no"), TypeError),
+        (lambda: _LOOSE.IriFormat(allow_relative=None), TypeError),
+        (lambda: _LOOSE.IriFormat(grammar="URI"), ValueError),
+        (lambda: _LOOSE.IriFormat(grammar=None), TypeError),
+        (lambda: _LOOSE.IriFormat(max_length=65537), ValueError),
+        (lambda: _LOOSE.IriFormat(min_length=-1), ValueError),
+        (lambda: _LOOSE.IriFormat(schemes=[]), ValueError),
+        (lambda: _LOOSE.IriFormat(read_refusal=object()), TypeError),
+        (lambda: _LOOSE.IriFormat(write_refusal=object()), TypeError),
+        (lambda: _LOOSE.IriFormat(allow_relative=True, extra=True), TypeError),
+        (lambda: _LOOSE.IriFormat(True), TypeError),
+        (lambda: _LOOSE.UriTemplateFormat(max_level=0), ValueError),
+        (lambda: _LOOSE.UriTemplateFormat(max_level=True), TypeError),
+        (lambda: _LOOSE.MailboxFormat(max_length=5), ValueError),
+        (lambda: _LOOSE.MailboxFormat(allow_dot_atom_domain=True, max_length=8193), ValueError),
+        (lambda: _LOOSE.MailboxFormat(allow_internationalized=None), TypeError),
+        (lambda: _LOOSE.HostPortFormat(min_port=65536), ValueError),
+        (lambda: _LOOSE.HostPortFormat(min_port=5, max_port=4), ValueError),
+        (lambda: _LOOSE.HostPortFormat(min_port=2.0), TypeError),
+        (lambda: _LOOSE.HostPortFormat(allow_no_port=None), TypeError),
+        (lambda: _LOOSE.HostNameFormat(allow_idn=0), TypeError),
+        (lambda: _LOOSE.Ipv4AddressFormat(within="10.0.0.0/8"), TypeError),
+        (lambda: _LOOSE.Ipv4AddressFormat(within=[b"10.0.0.0/8"]), TypeError),
+        (lambda: _LOOSE.Ipv4AddressFormat(within=[]), ValueError),
+        (lambda: _LOOSE.Ipv4AddressFormat(within=["::/0"]), ValueError),
+        (lambda: _LOOSE.Ipv4AddressFormat(within=[1]), TypeError),
+        (lambda: _LOOSE.Ipv4NetworkFormat(min_prefix=33), ValueError),
+        (lambda: _LOOSE.Ipv4NetworkFormat(min_prefix=5, max_prefix=4), ValueError),
+        (lambda: _LOOSE.Ipv6NetworkFormat(max_prefix=-1), ValueError),
+        (lambda: _LOOSE.Ipv6NetworkFormat(max_prefix=True), TypeError),
+        (lambda: _LOOSE.EuiFormat(width="eui32"), ValueError),
+        (lambda: _LOOSE.EuiFormat(width=48), TypeError),
     ],
 )
-def test_options_that_make_no_parser(make: Callable[[], object], error: type[Exception]) -> None:
+def test_options_that_make_no_format(make: Callable[[], object], error: type[Exception]) -> None:
     with pytest.raises(error):
         make()
 
@@ -415,24 +460,30 @@ def test_a_zone_identifier_is_refused_wherever_a_value_is_taken() -> None:
     zoned = ipaddress.IPv6Address("fe80::1%eth0")
     for take in (
         lambda: address_text(zoned),
-        lambda: host_text(zoned),
+        lambda: HOST.write(zoned),
         lambda: HostPort(zoned),
-        lambda: library.IPv6AddressParser().violation(zoned),
-        lambda: library.IPv6AddressParser(within=["fe80::/10"]).violation(zoned),
+        lambda: IPV6.write(zoned),
+        lambda: Ipv6AddressFormat(within=["fe80::/10"]).write(zoned),
     ):
         with pytest.raises(ValueError, match="zone identifier"):
             take()
+    assert not IPV6.is_writable(zoned)
+    assert not HOST.is_writable(zoned)
+    with pytest.raises(InternetTextError) as raised:
+        IPV6.write(zoned)
+    assert raised.value.reason == "SCOPED_ADDRESS"
+    assert "eth0" not in f"{raised.value!s}{raised.value!r}"
     for text in ("fe80::1%eth0", "fe80::1%", "[fe80::1%25eth0]", "::1%a b"):
-        assert try_parse_ipv6(text) is None
-        assert library.try_parse_host(text) is None
-        assert library.HostPort.try_parse(text) is None
+        assert IPV6.try_read(text) is None
+        assert HOST.try_read(text) is None
+        assert HOST_PORT.try_read(text) is None
 
 
 # Where ``ipaddress`` takes a text that the library refuses, on every Python that is tested.
 IPADDRESS_TAKES = [
-    (ipaddress.IPv6Address, try_parse_ipv6, "::1%eth0"),
-    (ipaddress.IPv6Address, try_parse_ipv6, "fe80::1%0"),
-    (ipaddress.IPv6Address, try_parse_ipv6, "::1%a b"),
+    (ipaddress.IPv6Address, IPV6.try_read, "::1%eth0"),
+    (ipaddress.IPv6Address, IPV6.try_read, "fe80::1%0"),
+    (ipaddress.IPv6Address, IPV6.try_read, "::1%a b"),
     (ipaddress.IPv4Interface, library.try_parse_ipv4_network, "10.0.0.0"),
     (ipaddress.IPv4Interface, library.try_parse_ipv4_network, "10.0.0.0/255.0.0.0"),
     (ipaddress.IPv4Interface, library.try_parse_ipv4_network, "10.0.0.0/0.255.255.255"),
@@ -465,28 +516,36 @@ def test_where_ipaddress_refuses_what_the_standard_has(
     assert ours(text) is not None
 
 
-def test_a_network_with_host_bits_is_an_interface_and_a_parser_answers_a_network() -> None:
+def test_a_network_with_host_bits_is_an_interface_and_a_format_answers_a_network() -> None:
     read = parse_ipv4_network("10.1.2.3/8")
     assert type(read) is ipaddress.IPv4Interface
     assert str(read.ip) == "10.1.2.3"
     assert read.network.prefixlen == 8
-    answered = library.IPv4NetworkParser().parse("10.0.0.0/8")
+    answered = NETWORK4.read("10.0.0.0/8")
     assert type(answered) is ipaddress.IPv4Network
     assert library.network_text(read) == "10.1.2.3/8"
     assert library.network_text(answered) == "10.0.0.0/8"
     assert type(parse_ipv6_network("::1/64")) is ipaddress.IPv6Interface
+    assert NETWORK4.write(answered) == "10.0.0.0/8"
+    with pytest.raises(library.NetworkConstraintError) as raised:
+        NETWORK4.read("10.1.2.3/8")
+    assert raised.value.constraint == "ZERO_HOST_BITS"
 
 
 def test_the_host_is_asked_by_its_own_type_and_the_writer_is_the_standards() -> None:
-    assert type(parse_ipv4("1.2.3.4")) is ipaddress.IPv4Address
-    assert type(parse_ipv6("::1")) is ipaddress.IPv6Address
+    assert type(IPV4.read("1.2.3.4")) is ipaddress.IPv4Address
+    assert type(IPV6.read("::1")) is ipaddress.IPv6Address
     # The mapped prefix alone is a dotted quad, and the text is lower case, on every Python.
-    assert address_text(parse_ipv6("::FFFF:1.2.3.4")) == "::ffff:1.2.3.4"
-    assert address_text(parse_ipv6("64:ff9b::1.2.3.4")) == "64:ff9b::102:304"
-    assert address_text(parse_ipv6("1:0:0:2:0:0:0:3")) == "1:0:0:2::3"
-    assert address_text(parse_ipv6("1:0:2:0:3:0:4:5")) == "1:0:2:0:3:0:4:5"
-    assert address_text(parse_ipv6("1:2:3:4:5:6:0:0")) == "1:2:3:4:5:6::"
-    assert address_text(parse_ipv6("1:0:3:4:5:6:7:8")) == "1:0:3:4:5:6:7:8"
+    for text, written in (
+        ("::FFFF:1.2.3.4", "::ffff:1.2.3.4"),
+        ("64:ff9b::1.2.3.4", "64:ff9b::102:304"),
+        ("1:0:0:2:0:0:0:3", "1:0:0:2::3"),
+        ("1:0:2:0:3:0:4:5", "1:0:2:0:3:0:4:5"),
+        ("1:2:3:4:5:6:0:0", "1:2:3:4:5:6::"),
+        ("1:0:3:4:5:6:7:8", "1:0:3:4:5:6:7:8"),
+    ):
+        assert IPV6.write(IPV6.read(text)) == written == address_text(IPV6.read(text))
+        assert IPV6.write_value(int(IPV6.read(text))) == written
 
 
 class Lying(str):
@@ -512,16 +571,19 @@ class Lying(str):
 
 
 def test_a_str_subclass_is_read_by_its_own_text() -> None:
-    assert parse_ipv4(Lying("1.2.3.4")) == ipaddress.IPv4Address("1.2.3.4")
-    assert is_ipv4(Lying("1.2.3.4"))
-    assert HostName.parse(Lying("B\u00fccher.example")).unicode == "b\u00fccher.example"
-    assert parse_uri(Lying("http://h/p")).path == "/p"
-    assert Mailbox.parse(Lying("a@b.example")).domain == "b.example"
-    assert UriTemplate.parse(Lying("{a}")).variables == ("a",)
-    assert type(parse_uri(Lying("http://h/p")).path) is str
-    assert UriTemplate.parse("{a}").expand({"a": Lying("\u00e9")}) == "%C3%A9"
+    assert IPV4.read(Lying("1.2.3.4")) == ipaddress.IPv4Address("1.2.3.4")
+    assert IPV4.is_valid(Lying("1.2.3.4"))
+    assert NAME.read(Lying("B\u00fccher.example")).unicode == "b\u00fccher.example"
+    assert URI.read(Lying("http://h/p")).path == "/p"
+    assert MAILBOX.read(Lying("a@b.example")).domain == "b.example"
+    assert TEMPLATE.read(Lying("{a}")).variables == ("a",)
+    assert type(URI.read(Lying("http://h/p")).path) is str
+    assert TEMPLATE.read("{a}").expand({"a": Lying("\u00e9")}) == "%C3%A9"
+    for answered in (URI.read_str(Lying("http://h/p")), URI.write_str(Lying("http://h/p"))):
+        assert type(answered) is str
+        assert answered == "http://h/p"
     with pytest.raises(InternetSyntaxError) as raised:
-        parse_ipv4(Lying("1.2.3.x"))
+        IPV4.read(Lying("1.2.3.x"))
     assert raised.value.index == 6
     assert "lie" not in str(raised.value)
 
@@ -529,22 +591,26 @@ def test_a_str_subclass_is_read_by_its_own_text() -> None:
 @pytest.mark.parametrize(
     "read",
     [
-        parse_ipv4,
-        parse_ipv6,
+        IPV4.read,
+        IPV6.read,
         parse_ipv4_network,
-        library.parse_eui48,
-        HostName.parse,
-        parse_host,
-        HostPort.parse,
-        parse_uri,
-        library.parse_iri,
-        Mailbox.parse,
-        UriTemplate.parse,
+        NETWORK4.read,
+        EUI48.read,
+        NAME.read,
+        HOST.read,
+        HOST_PORT.read,
+        URI.read,
+        IRI.read,
+        MAILBOX.read,
+        TEMPLATE.read,
         library.decode_punycode,
-        library.UriParser().parse,
-        library.try_parse_ipv4,
-        library.is_ipv4,
-        library.HostName.is_valid,
+        IPV4.try_read,
+        IPV4.is_valid,
+        NAME.is_valid,
+        NAME.read_str,
+        NAME.try_read_str,
+        IRI.write_str,
+        IRI.is_writable_str,
     ],
 )
 def test_octets_are_no_text(read: Callable[..., object]) -> None:
@@ -555,53 +621,67 @@ def test_octets_are_no_text(read: Callable[..., object]) -> None:
 
 def test_a_range_is_read_as_re_reads_it() -> None:
     text = "xx1.2.3.4yy"
-    assert parse_ipv4(text, 2, 9) == ipaddress.IPv4Address("1.2.3.4")
-    assert try_parse_ipv4(text, -50, 9) is None
-    assert try_parse_ipv4(text, 2, 5000) is None
-    assert try_parse_ipv4(text, 9, 2) is None
+    assert IPV4.read(text, 2, 9) == ipaddress.IPv4Address("1.2.3.4")
+    assert IPV4.read_str(text, 2, 9) == "1.2.3.4"
+    assert IPV4.try_read(text, -50, 9) is None
+    assert IPV4.try_read(text, 2, 5000) is None
+    assert IPV4.try_read(text, 9, 2) is None
     with pytest.raises(InternetSyntaxError) as raised:
-        parse_ipv4(text, 2, 8)
+        IPV4.read(text, 2, 8)
     assert raised.value.index == 8
     for bad in (1.5, "1", None):
         with pytest.raises(TypeError):
-            parse_ipv4("1.2.3.4", bad)  # type: ignore[arg-type]
-    assert try_parse_ipv4("x1.2.3.4", True) is not None
+            IPV4.read("1.2.3.4", bad)  # type: ignore[arg-type]
+    assert IPV4.try_read("x1.2.3.4", True) is not None
     with pytest.raises(InternetSyntaxError) as raised:
-        parse_ipv4("\u00e91.2.3.4\u00e9", 1, 7)
+        IPV4.read("\u00e91.2.3.4\u00e9", 1, 7)
     assert raised.value.index == 7
+    assert IPV4.read("1.2.3.4", endpos=7) == IPV4.read("1.2.3.4", pos=0)
 
 
 def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
     marker = "\u00e9\u4e2d\U0001f600"
     texts: list[tuple[Callable[[str], object], str]] = [
-        (parse_ipv4, f"1.2.{marker}"),
-        (parse_ipv6, f"::{marker}"),
+        (IPV4.read, f"1.2.{marker}"),
+        (IPV6.read, f"::{marker}"),
         (parse_ipv4_network, f"1.2.3.4/{marker}"),
-        (library.parse_eui48, f"{marker}-00-00-00-00-00"),
-        (HostName.parse, f"a{marker}.example."),
-        (HostName.parse, f"{marker}..example"),
-        (HostName.parse, f"xn--{marker}"),
-        (parse_host, f"[{marker}]"),
-        (HostPort.parse, f"example.{marker}:x"),
-        (HostPort.parse, f"{marker}:80:80"),
-        (parse_uri, f"http://h/{marker}"),
-        (library.parse_iri, f"http://h/{marker}%zz"),
-        (Mailbox.parse, f"{marker}@example.com"),
-        (Mailbox.parse, f"a@{marker}..com"),
-        (UriTemplate.parse, f"{{a{marker}}}"),
+        (NETWORK4.read, f"1.2.3.4/{marker}"),
+        (EUI48.read, f"{marker}-00-00-00-00-00"),
+        (NAME.read, f"a{marker}.example."),
+        (NAME.read, f"{marker}..example"),
+        (NAME.read, f"xn--{marker}"),
+        (HOST.read, f"[{marker}]"),
+        (HOST_PORT.read, f"example.{marker}:x"),
+        (HOST_PORT.read, f"{marker}:80:80"),
+        (HOST_PORT.read, f"{marker}..example:80"),
+        (URI.read, f"http://h/{marker}"),
+        (IRI.read, f"http://h/{marker}%zz"),
+        (MAILBOX.read, f"{marker}@example.com"),
+        (MAILBOX.read, f"a@{marker}..com"),
+        (TEMPLATE.read, f"{{a{marker}}}"),
         (library.decode_punycode, f"{marker}-a"),
-        (UriParser(max_length=5).parse, f"http://{marker}"),
-        (UriParser(schemes=["ftp"]).parse, f"http://{marker}"),
-        (IriParser(min_length=50).parse, f"http://{marker}"),
-        (IriParser(max_length=5).parse, f"http://{marker}"),
-        (UriTemplateParser(max_length=3).parse, f"{{a{marker}}}"),
-        (UriTemplateParser(min_length=50).parse, f"{{a{marker}}}"),
-        (MailboxParser(allow_internationalized=True).parse, f"{marker * 40}@example.com"),
-        (MailboxParser(allow_dot_atom_domain=True, max_length=5).parse, f"{marker}@b"),
-        (MailboxParser(allow_dot_atom_domain=True, min_length=50).parse, f"{marker}@b"),
-        (HostNameParser(allow_idn=False).parse, f"{marker}.example"),
+        (IriFormat(grammar="uri", max_length=5).read, f"http://{marker}"),
+        (IriFormat(grammar="uri", schemes=["ftp"]).read, f"http://{marker}"),
+        (IriFormat(min_length=50).read, f"http://{marker}"),
+        (IriFormat(max_length=5).read, f"http://{marker}"),
+        (UriTemplateFormat(max_length=3).read, f"{{a{marker}}}"),
+        (UriTemplateFormat(min_length=50).read, f"{{a{marker}}}"),
+        (UriTemplateFormat(max_level=1).read, f"{{+a{marker}}}"),
+        (MailboxFormat(allow_internationalized=True).read, f"{marker * 40}@example.com"),
+        (MailboxFormat(allow_dot_atom_domain=True, max_length=5).read, f"{marker}@b"),
+        (MailboxFormat(allow_dot_atom_domain=True, min_length=50).read, f"{marker}@b"),
+        (HostNameFormat(allow_idn=False).read, f"{marker}.example"),
+        (HostPortFormat(max_port=1).read, f"{marker}.example:80"),
+        (Ipv4NetworkFormat(max_prefix=1).read, "10.0.0.0/8"),
         (library.decode_punycode, marker * 100),
         (library.decode_punycode, f"a{marker}"),
+        # A write's refusal of the caller's text, the library's, holds no more of it.
+        (IPV4.write_str, f"1.2.{marker}"),
+        (NAME.write_str, f"{marker}..example"),
+        (HOST_PORT.write_str, f"{marker}..example:80"),
+        (IriFormat(max_length=5).write_str, f"http://{marker}"),
+        (IriFormat(schemes=["ftp"]).write_str, f"http://{marker}"),
+        (MailboxFormat(allow_dot_atom_domain=True, max_length=5).write_str, f"{marker}@b"),
     ]
     for read, text in texts:
         with pytest.raises(InternetError) as raised:
@@ -619,27 +699,35 @@ def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
         assert not any(character in str(writing.value) for character in marker)
         assert writing.value.__context__ is None
     with pytest.raises(UriTemplateExpansionError) as expansion:
-        UriTemplate.parse("{v:1}").expand({"v": [marker]})
+        TEMPLATE.read("{v:1}").expand({"v": [marker]})
     assert marker not in f"{expansion.value!s}{expansion.value!r}"
     assert expansion.value.__context__ is None
     with pytest.raises(UriTemplateExpansionError) as lone:
-        UriTemplate.parse("{v}").expand({"v": "a\ud800"})
+        TEMPLATE.read("{v}").expand({"v": "a\ud800"})
     assert lone.value.reason == "NOT_UNICODE"
     assert lone.value.__context__ is None
 
 
 def test_a_host_and_port_that_is_refused_for_its_host_has_the_hosts_refusal_as_its_cause() -> None:
     with pytest.raises(library.HostPortSyntaxError) as raised:
-        HostPort.parse("a..b:80")
+        HOST_PORT.read("a..b:80")
     assert raised.value.reason == "HOST"
     assert isinstance(raised.value.__cause__, library.HostSyntaxError)
     assert raised.value.__cause__.reason == "EMPTY_LABEL"
     assert raised.value.__cause__.index == 2
     with pytest.raises(library.HostPortSyntaxError) as long:
-        HostPort.parse(".".join(["a" * 63] * 4))
+        HOST_PORT.read(".".join(["a" * 63] * 4))
     assert long.value.reason == "HOST_TOO_LONG"
     assert long.value.index is None
     assert long.value.__cause__.reason == "NAME_TOO_LONG"  # type: ignore[union-attr]
+    # In a range, and where it is written, the cause's index is into the text given.
+    with pytest.raises(library.HostPortSyntaxError) as ranged:
+        HOST_PORT.read("xyza..b:80", 3)
+    assert (ranged.value.index, ranged.value.__cause__.index) == (5, 5)  # type: ignore[union-attr]
+    with pytest.raises(library.HostPortSyntaxError) as written:
+        HOST_PORT.write_str("a..b:80")
+    assert written.value.__cause__.reason == "EMPTY_LABEL"  # type: ignore[union-attr]
+    assert written.value.__context__ is None
 
 
 def test_the_errors_are_the_documented_classes() -> None:
@@ -648,15 +736,15 @@ def test_the_errors_are_the_documented_classes() -> None:
     assert issubclass(InternetError, ValueError)
     assert issubclass(UriTemplateExpansionError, InternetError)
     with pytest.raises(library.HostNameConstraintError) as raised:
-        HostNameParser(allow_idn=False).parse("b\u00fccher.example")
+        HostNameFormat(allow_idn=False).read("b\u00fccher.example")
     assert raised.value.constraint == "ALLOW_IDN"
     assert str(raised.value) == "the name holds an A-label or a U-label, which allow_idn refuses"
     assert raised.value.args == (str(raised.value), "ALLOW_IDN")
     with pytest.raises(library.IriConstraintError) as length:
-        UriParser(max_length=3).parse("http://\u00e9")
+        IriFormat(grammar="uri", max_length=3).read("http://\u00e9")
     assert length.value.constraint == "MAX_LENGTH"
     with pytest.raises(library.IriConstraintError) as short:
-        UriParser(min_length=20).parse("a")
+        IriFormat(grammar="uri", min_length=20).read("a")
     assert short.value.constraint == "MIN_LENGTH"
 
 
@@ -668,11 +756,10 @@ WIDTHS = ["a", "\u00e9", "\u0800", "\U00020000"]
 
 @pytest.mark.parametrize("character", WIDTHS)
 def test_a_default_length_is_of_code_points_at_one_under_and_one_over(character: str) -> None:
-    assert parse_uri.__name__ == "parse_uri"
     for count, kept in ((8191, True), (8192, True), (8193, False)):
         text = character * count
-        for read in (library.parse_iri, library.parse_uri):
-            if kept and (read is library.parse_iri or character == "a"):
+        for read in (IRI.read, URI.read):
+            if kept and (read == IRI.read or character == "a"):
                 assert read(text).path == text
             elif kept:
                 with pytest.raises(library.IriSyntaxError) as syntax:
@@ -685,42 +772,46 @@ def test_a_default_length_is_of_code_points_at_one_under_and_one_over(character:
                 assert str(raised.value) == "the text is longer than max_length, 8192 code points"
     # A range counts its own code points, and a character is one of them whatever its octets.
     padded = "\u0800" + character * 8192 + "\U00020000"
-    assert library.parse_iri(padded, 1, 8193).path == character * 8192
+    assert IRI.read(padded, 1, 8193).path == character * 8192
     with pytest.raises(library.IriConstraintError):
-        library.parse_iri(padded, 1, 8194)
-    assert UriTemplate.parse(character * 8192) is not None
+        IRI.read(padded, 1, 8194)
+    assert TEMPLATE.read(character * 8192) is not None
     with pytest.raises(library.UriTemplateConstraintError):
-        UriTemplate.parse(character * 8193)
+        TEMPLATE.read(character * 8193)
     # The upper bounds are of code points as well.
-    assert IriParser(max_length=65536).parse(character * 65536).path == character * 65536
+    assert IriFormat(max_length=65536).read(character * 65536).path == character * 65536
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=65536).parse(character * 65537)
+        IriFormat(max_length=65536).read(character * 65537)
     with pytest.raises(library.UriTemplateConstraintError):
-        UriTemplateParser(max_length=65536).parse(character * 65537)
+        UriTemplateFormat(max_length=65536).read(character * 65537)
+    # A write is held to the same length.
+    with pytest.raises(library.IriConstraintError):
+        IRI.write_str(character * 8193)
 
 
 @pytest.mark.parametrize("character", WIDTHS)
 def test_a_minimum_and_a_maximum_are_of_code_points_at_one_under_and_one_over(
     character: str,
 ) -> None:
-    for parser in (
-        IriParser(min_length=4, max_length=4),
-        UriTemplateParser(min_length=4, max_length=4),
-    ):
-        assert parser.is_valid(character * 4)
-        assert not parser.is_valid(character * 3)
-        assert not parser.is_valid(character * 5)
+    formats: list[Any] = [
+        IriFormat(min_length=4, max_length=4),
+        UriTemplateFormat(min_length=4, max_length=4),
+    ]
+    for fmt in formats:
+        assert fmt.is_valid(character * 4)
+        assert not fmt.is_valid(character * 3)
+        assert not fmt.is_valid(character * 5)
         too_few = pytest.raises(InternetConstraintError)
         with too_few as short:
-            parser.parse(character * 3)
+            fmt.read(character * 3)
         assert short.value.constraint == "MIN_LENGTH"
         assert str(short.value) == "the text is shorter than min_length, 4 code points"
         with pytest.raises(InternetConstraintError) as long:
-            parser.parse(character * 5)
+            fmt.read(character * 5)
         assert long.value.constraint == "MAX_LENGTH"
         assert str(long.value) == "the text is longer than max_length, 4 code points"
-    atoms = MailboxParser(allow_dot_atom_domain=True, allow_internationalized=True)
-    boxes = MailboxParser(
+    atoms = MailboxFormat(allow_dot_atom_domain=True, allow_internationalized=True)
+    boxes = MailboxFormat(
         allow_dot_atom_domain=True, allow_internationalized=True, min_length=6, max_length=6
     )
     assert atoms.is_valid(character * 4 + "@a")
@@ -730,22 +821,22 @@ def test_a_minimum_and_a_maximum_are_of_code_points_at_one_under_and_one_over(
 
 
 def test_a_lone_surrogate_and_a_pair_are_one_code_point_each() -> None:
-    assert IriParser(max_length=1, min_length=1).is_valid("\ud800") is False  # a surrogate: no IRI
+    assert IriFormat(max_length=1, min_length=1).is_valid("\ud800") is False  # no IRI
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=0).parse("\ud800")
+        IriFormat(max_length=0).read("\ud800")
     with pytest.raises(library.IriConstraintError):
-        IriParser(min_length=2).parse("\ud800")
+        IriFormat(min_length=2).read("\ud800")
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=0).parse("\U0001f600")
-    assert IriParser(max_length=1, min_length=1).try_parse("\ud800") is None
+        IriFormat(max_length=0).read("\U0001f600")
+    assert IriFormat(max_length=1, min_length=1).try_read("\ud800") is None
     pair = "\ud83d\ude00"  # two code points in Python, a lone high and a lone low
     with pytest.raises(library.IriConstraintError):
-        IriParser(max_length=1).parse(pair)
-    assert IriParser(max_length=2).try_parse(pair) is None  # judged, and refused for the character
-    assert UriTemplateParser(max_length=0).parse("") == UriTemplate.parse("")
+        IriFormat(max_length=1).read(pair)
+    assert IriFormat(max_length=2).try_read(pair) is None  # judged, and refused for the character
+    assert UriTemplateFormat(max_length=0).read("") == TEMPLATE.read("")
     with pytest.raises(library.UriTemplateConstraintError):
-        UriTemplateParser(max_length=0).parse("a")
-    assert MailboxParser(allow_dot_atom_domain=True, max_length=3).parse("a@b").domain == "b"
+        UriTemplateFormat(max_length=0).read("a")
+    assert MailboxFormat(allow_dot_atom_domain=True, max_length=3).read("a@b").domain == "b"
 
 
 @pytest.mark.parametrize("character", WIDTHS)
@@ -755,21 +846,21 @@ def test_a_local_part_is_of_64_octets_whatever_its_characters_are(character: str
     kept = character * whole + "a" * (64 - whole * width)
     assert len(kept.encode("utf-8")) == 64
     over = kept + "a"
-    parser = MailboxParser(allow_internationalized=True)
-    assert parser.parse(kept + "@example.com").local_part == kept
+    fmt = MailboxFormat(allow_internationalized=True)
+    assert fmt.read(kept + "@example.com").local_part == kept
     # One octet under is read as well.
-    assert parser.parse(kept[:-1] + "@example.com").local_part == kept[:-1]
+    assert fmt.read(kept[:-1] + "@example.com").local_part == kept[:-1]
     with pytest.raises(library.MailboxSyntaxError) as raised:
-        parser.parse(over + "@example.com")
+        fmt.read(over + "@example.com")
     assert (raised.value.reason, raised.value.index) == ("LOCAL_PART_TOO_LONG", None)
     assert str(raised.value) == "the local part is longer than 64 octets"
     # Two characters that are octets of one standing together are no shortcut: 33 of U+00E9.
     with pytest.raises(library.MailboxSyntaxError) as wide:
-        parser.parse("\u00e9" * 33 + "@example.com")
+        fmt.read("\u00e9" * 33 + "@example.com")
     assert wide.value.reason == "LOCAL_PART_TOO_LONG"
-    assert Mailbox.parse("a" * 64 + "@example.com").local_part == "a" * 64
+    assert MAILBOX.read("a" * 64 + "@example.com").local_part == "a" * 64
     with pytest.raises(library.MailboxSyntaxError) as ascii_over:
-        Mailbox.parse("a" * 65 + "@example.com")
+        MAILBOX.read("a" * 65 + "@example.com")
     assert ascii_over.value.reason == "LOCAL_PART_TOO_LONG"
 
 
@@ -824,13 +915,17 @@ def test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_ju
 
     monkeypatch.setattr(_scan_reference, "scan_reference", counting)
     monkeypatch.setattr(
-        importlib.import_module("ltr8.internet._reference"), "scan_reference", counting
+        importlib.import_module("ltr8.internet._formats_text"), "scan_reference", counting
     )
     for text in ("a" * 10**6, "\x00" * 10**6):
         with pytest.raises(library.IriConstraintError):
-            parse_uri(text)
+            URI.read(text)
+        with pytest.raises(library.IriConstraintError):
+            URI.write_str(text)
+        assert not URI.is_valid(text)
     assert judged == []
-    assert is_ipv4("1.2.3.4")
+    assert URI.is_valid("a")
+    assert judged == [1]
 
 
 def test_a_read_of_a_range_reads_the_range_and_copies_nothing_else() -> None:
@@ -838,7 +933,7 @@ def test_a_read_of_a_range_reads_the_range_and_copies_nothing_else() -> None:
     tracemalloc.start()
     try:
         before = tracemalloc.get_traced_memory()[0]
-        assert parse_ipv4(huge, 10**7, 10**7 + 7) == ipaddress.IPv4Address("1.2.3.4")
+        assert IPV4.read(huge, 10**7, 10**7 + 7) == ipaddress.IPv4Address("1.2.3.4")
         peak = tracemalloc.get_traced_memory()[1] - before
     finally:
         tracemalloc.stop()
@@ -859,21 +954,21 @@ def test_a_label_past_63_is_refused_before_any_character_of_it_is_judged(
     monkeypatch.setattr("ltr8.internet._scan_name.character_violation", counting)
     for name in ("\u00fc" * 60, "a." + "\u00fc" * 60, "\u00fc" * 10**5):
         with pytest.raises(library.HostSyntaxError) as raised:
-            HostName.parse(name)
+            NAME.read(name)
         assert raised.value.reason == "LABEL_TOO_LONG"
     assert counted == []
-    assert HostName.parse("\u00fc" * 20 + ".a") is not None
+    assert NAME.read("\u00fc" * 20 + ".a") is not None
     assert counted == [20]
 
 
 def test_a_name_that_is_too_long_keeps_no_label() -> None:
     labels = ".".join(["a" * 63] * 4)
     with pytest.raises(library.HostSyntaxError) as raised:
-        HostName.parse(labels)
+        NAME.read(labels)
     assert (raised.value.reason, raised.value.index) == ("NAME_TOO_LONG", None)
     # A fault later in the text is the one that is reported: NAME_TOO_LONG is the last judged.
     with pytest.raises(library.HostSyntaxError) as later:
-        HostName.parse(labels + ".-")
+        NAME.read(labels + ".-")
     assert (later.value.reason, later.value.index) == ("LABEL_HYPHEN", len(labels) + 1)
 
 
@@ -909,37 +1004,37 @@ def test_a_name_that_is_too_long_keeps_no_label() -> None:
     ],
 )
 def test_expansion(template: str, variables: dict[str, Any], expected: str) -> None:
-    assert UriTemplate.parse(template).expand(variables) == expected
-    assert UriTemplate.parse(template).expand(variables.get) == expected
+    assert TEMPLATE.read(template).expand(variables) == expected
+    assert TEMPLATE.read(template).expand(variables.get) == expected
 
 
 def test_expansion_is_of_the_values_the_caller_gives() -> None:
-    parsed = UriTemplate.parse("{a}{b}")
-    assert parsed.expand({"a": ("x", "y"), "b": ["z"]}) == "x,yz"
+    read = TEMPLATE.read("{a}{b}")
+    assert read.expand({"a": ("x", "y"), "b": ["z"]}) == "x,yz"
     bads: list[Any] = [1, b"x", 1.5, True, object(), {1: "x"}, {"k": 1}, ["x", 1], [b"x"]]
     for bad in bads:
         with pytest.raises(TypeError):
-            parsed.expand({"a": bad})
+            read.expand({"a": bad})
     with pytest.raises(UriTemplateExpansionError) as raised:
-        UriTemplate.parse("{a}{b:3}").expand({"a": "1", "b": ["x"]})
+        TEMPLATE.read("{a}{b:3}").expand({"a": "1", "b": ["x"]})
     assert (raised.value.reason, raised.value.index) == ("PREFIX_OF_COMPOSITE", 4)
     assert (
         str(raised.value)
         == "the variable at index 4 of the template is a list or a map with a prefix"
     )
     # A lone surrogate beyond the prefix's cut is not expanded and refuses nothing.
-    assert UriTemplate.parse("{a:1}").expand({"a": "x\ud800"}) == "x"
+    assert TEMPLATE.read("{a:1}").expand({"a": "x\ud800"}) == "x"
     with pytest.raises(UriTemplateExpansionError):
-        UriTemplate.parse("{a:2}").expand({"a": "x\ud800"})
-    assert UriTemplate.parse("{a}").level == 1
-    assert UriTemplate.parse("{a,b}").level == 3
-    assert UriTemplate.parse("{+a}").level == 2
-    assert UriTemplate.parse("{a:3}").level == 4
-    assert UriTemplate.parse("{a}{b}{a}").variables == ("a", "b")
+        TEMPLATE.read("{a:2}").expand({"a": "x\ud800"})
+    assert TEMPLATE.read("{a}").level == 1
+    assert TEMPLATE.read("{a,b}").level == 3
+    assert TEMPLATE.read("{+a}").level == 2
+    assert TEMPLATE.read("{a:3}").level == 4
+    assert TEMPLATE.read("{a}{b}{a}").variables == ("a", "b")
 
 
 def test_expansion_is_unbounded_and_the_library_adds_no_limit_to_it() -> None:
-    template = UriTemplate.parse("{a}" * 2000)
+    template = TEMPLATE.read("{a}" * 2000)
     assert template.expand({"a": "x" * 5000}) == "x" * 5000 * 2000
 
 
@@ -996,28 +1091,28 @@ def test_the_idna_checks_of_a_label() -> None:
 
 
 def test_a_host_name_is_judged_by_its_labels() -> None:
-    assert HostName.parse("EXAMPLE.Com").ascii == "example.com"
+    assert NAME.read("EXAMPLE.Com").ascii == "example.com"
     # Only the ASCII letters fold: the Kelvin sign is no K.
     with pytest.raises(library.HostSyntaxError) as kelvin:
-        HostName.parse("\u212a.example")
+        NAME.read("\u212a.example")
     assert kelvin.value.reason == "NOT_NFC"
-    assert HostName.parse("xn--bcher-kva.example").unicode == "b\u00fccher.example"
-    assert HostName.parse("b\u00fccher.example").ascii == "xn--bcher-kva.example"
-    assert HostName.parse("xn--bcher-kva.example") == HostName.parse("b\u00fccher.example")
+    assert NAME.read("xn--bcher-kva.example").unicode == "b\u00fccher.example"
+    assert NAME.read("b\u00fccher.example").ascii == "xn--bcher-kva.example"
+    assert NAME.read("xn--bcher-kva.example") == NAME.read("b\u00fccher.example")
     # Bidi: a name that reads right to left is judged whole.
     with pytest.raises(library.HostSyntaxError) as bidi:
-        HostName.parse("b.1a.\u05d0")
+        NAME.read("b.1a.\u05d0")
     assert (bidi.value.reason, bidi.value.index) == ("BIDI_RULE", 2)
-    assert HostName.parse("\u05d0.\u05d1").unicode == "\u05d0.\u05d1"
+    assert NAME.read("\u05d0.\u05d1").unicode == "\u05d0.\u05d1"
     # Join controls need their context.
-    assert HostName.parse("\u0915\u094d\u200d\u0937").unicode == "\u0915\u094d\u200d\u0937"
+    assert NAME.read("\u0915\u094d\u200d\u0937").unicode == "\u0915\u094d\u200d\u0937"
     with pytest.raises(library.HostSyntaxError) as joiner:
-        HostName.parse("a\u200d")
+        NAME.read("a\u200d")
     assert (joiner.value.reason, joiner.value.index) == ("CHARACTER_NOT_PERMITTED", 1)
     # Punycode that overflows or decodes to ASCII is no A-label.
     for label in ("xn--a-", "xn--99999999999999", "xn--"):
         with pytest.raises(library.HostSyntaxError) as raised:
-            HostName.parse(label)
+            NAME.read(label)
         assert raised.value.reason == "NOT_AN_A_LABEL"
     assert library.encode_punycode("b\u00fccher") == "bcher-kva"
     assert library.decode_punycode("bcher-kva") == "b\u00fccher"
@@ -1026,11 +1121,12 @@ def test_a_host_name_is_judged_by_its_labels() -> None:
     with pytest.raises(ValueError, match="lone surrogate"):
         library.encode_punycode("\ud800")
     assert library.try_decode_punycode("a" * 300) is None
-    assert isinstance(parse_host("[::1]"), ipaddress.IPv6Address)
-    assert isinstance(parse_host("1.2.3.4"), ipaddress.IPv4Address)
-    assert isinstance(parse_host("1.2.3.4.example"), HostName)
-    assert HostPort.parse("[::1]:80").host == ipaddress.IPv6Address("::1")
-    assert str(HostPort.parse("[::1]:80")) == "[::1]:80"
+    assert isinstance(HOST.read("[::1]"), ipaddress.IPv6Address)
+    assert isinstance(HOST.read("1.2.3.4"), ipaddress.IPv4Address)
+    assert isinstance(HOST.read("1.2.3.4.example"), HostName)
+    assert HOST_PORT.read("[::1]:80").host == ipaddress.IPv6Address("::1")
+    assert str(HOST_PORT.read("[::1]:80")) == "[::1]:80"
+    assert HOST_PORT.write(HOST_PORT.read("[::1]:80")) == "[::1]:80"
     assert str(HostPort(ipaddress.IPv4Address("1.2.3.4"))) == "1.2.3.4"
 
 
@@ -1048,12 +1144,12 @@ def _peak(read: Callable[[str], object], text: str) -> int:
 
 def test_a_read_holds_at_most_a_few_times_its_text_in_memory() -> None:
     reference = "s:/" + "a/" * 32000
-    assert _peak(IriParser(max_length=65536).parse, reference) < 8 * len(reference.encode())
+    assert _peak(IriFormat(max_length=65536).read, reference) < 8 * len(reference.encode())
     names = ".".join(["\u00fc"] * 200_000)
-    assert _peak(HostName.try_parse, names) < 8 * len(names.encode())
+    assert _peak(NAME.try_read, names) < 8 * len(names.encode())
     template = "{a}" * 20000
-    assert _peak(UriTemplateParser(max_length=65536).parse, template) < 16 * len(template)
-    assert _peak(parse_ipv4, "1.2.3.4") < 4096
+    assert _peak(UriTemplateFormat(max_length=65536).read, template) < 16 * len(template)
+    assert _peak(IPV4.read, "1.2.3.4") < 4096
     assert sys.version_info >= (3, 12)
     assert ModuleType is not None
 
@@ -1090,44 +1186,62 @@ def test_a_zone_identifier_is_refused_in_a_network_and_an_interface_wherever_one
     for take in (
         lambda: library.network_text(ZONED_NETWORK),
         lambda: library.network_text(ZONED_INTERFACE),
-        lambda: library.IPv6NetworkParser().violation(ZONED_NETWORK),
-        lambda: library.IPv6NetworkParser().violation(ZONED_INTERFACE),
-        lambda: library.IPv6NetworkParser(max_prefix=64).violation(ZONED_NETWORK),
-        lambda: library.IPv6AddressParser(within=[ZONED_NETWORK]),
-        lambda: library.IPv6AddressParser(excluding=[ZONED_NETWORK]),
-        lambda: library.IPv6AddressParser(within=[ZONED_INTERFACE]),
-        lambda: library.IPv6NetworkParser(within=[ZONED_NETWORK]),
-        lambda: library.IPv6NetworkParser(excluding=[ZONED_NETWORK]),
-        lambda: library.IPv6NetworkParser(excluding=[ZONED_INTERFACE]),
+        lambda: Ipv6NetworkFormat().write(ZONED_NETWORK),
+        lambda: Ipv6NetworkFormat(max_prefix=64).write(ZONED_NETWORK),
+        lambda: Ipv6AddressFormat(within=[ZONED_NETWORK]),
+        lambda: Ipv6AddressFormat(excluding=[ZONED_NETWORK]),
+        lambda: Ipv6AddressFormat(within=[ZONED_INTERFACE]),
+        lambda: Ipv6NetworkFormat(within=[ZONED_NETWORK]),
+        lambda: Ipv6NetworkFormat(excluding=[ZONED_NETWORK]),
+        lambda: Ipv6NetworkFormat(excluding=[ZONED_INTERFACE]),
     ):
         with pytest.raises(ValueError, match="zone identifier"):
             take()
+    assert not Ipv6NetworkFormat().is_writable(ZONED_NETWORK)
+    # An interface is no network, which a network format writes.
+    with pytest.raises(TypeError):
+        Ipv6NetworkFormat().write(ZONED_INTERFACE)  # type: ignore[arg-type]
 
 
 def test_an_interface_is_no_address() -> None:
     for interface in (ipaddress.IPv4Interface("1.2.3.4/8"), ipaddress.IPv6Interface("::1/64")):
         for take in (
             lambda i=interface: address_text(i),
-            lambda i=interface: host_text(i),
+            lambda i=interface: HOST.write(i),
             lambda i=interface: HostPort(i),
-            lambda i=interface: library.IPv4AddressParser().violation(i),
-            lambda i=interface: library.IPv6AddressParser().violation(i),
+            lambda i=interface: IPV4.write(i),
+            lambda i=interface: IPV6.write(i),
+            lambda i=interface: IPV4.is_writable(i),
+            lambda i=interface: IPV6.is_writable(i),
         ):
             with pytest.raises(TypeError):
                 take()
     assert address_text(ipaddress.IPv4Address("1.2.3.4")) == "1.2.3.4"
 
 
-def test_the_writer_of_an_eui_takes_its_count_and_no_other() -> None:
-    assert library.eui48_text(b"\x00\x01\x02\x03\x04\xff") == "00-01-02-03-04-FF"
-    assert library.eui64_text(bytearray(b"\x00" * 7 + b"\xab")) == "00-00-00-00-00-00-00-AB"
-    assert library.eui48_text(memoryview(b"\x01" * 6)) == "01-01-01-01-01-01"
-    for count in (0, 5, 7, 8):
-        with pytest.raises(ValueError, match="an EUI of 6 octets is wanted"):
-            library.eui48_text(bytes(count))
-    for count in (6, 7, 9):
-        with pytest.raises(ValueError, match="an EUI of 8 octets is wanted"):
-            library.eui64_text(bytes(count))
+def test_the_writer_of_an_eui_takes_its_width_and_no_other() -> None:
+    assert EUI48.write(b"\x00\x01\x02\x03\x04\xff") == "00-01-02-03-04-FF"
+    assert EUI64.write(bytearray(b"\x00" * 7 + b"\xab")) == "00-00-00-00-00-00-00-AB"
+    assert EUI48.write(memoryview(b"\x01" * 6)) == "01-01-01-01-01-01"
+    assert EUI48.write_int(0xFF) == "00-00-00-00-00-FF" == EUI48.write_value(0xFF)
+    assert EUI64.write_int(2**64 - 1) == "FF-FF-FF-FF-FF-FF-FF-FF"
+    for fmt, counts, top in ((EUI48, (0, 5, 7, 8), 2**48), (EUI64, (6, 7, 9), 2**64)):
+        for count in counts:
+            assert not fmt.is_writable(bytes(count))
+            with pytest.raises(InternetTextError, match="another width") as raised:
+                fmt.write(bytes(count))
+            assert raised.value.reason == "EUI_WIDTH"
+        for bits in (-1, top):
+            assert not fmt.is_writable_int(bits)
+            with pytest.raises(InternetTextError) as past:
+                fmt.write_int(bits)
+            assert past.value.reason == "EUI_WIDTH"
+    for bad in ("00-00-00-00-00-00", None, 6, [0] * 6):
+        with pytest.raises(TypeError):
+            EUI48.write(bad)  # type: ignore[arg-type]
+    for bad_bits in (True, 1.0, "1", None):
+        with pytest.raises(TypeError):
+            EUI48.write_int(bad_bits)  # type: ignore[arg-type]
 
 
 def test_a_contextual_rule_judges_the_character_before_or_after_as_rfc_5892_says() -> None:
@@ -1178,8 +1292,8 @@ def test_the_whole_label_rules_look_at_the_label_once(monkeypatch: pytest.Monkey
 
 
 def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
-    assert UriParser().parse("abcdef", 5, 2) == UriParser().parse("")
-    assert parse_uri("abcdef", 5, 2) == parse_uri("")
+    assert URI.read("abcdef", 5, 2) == URI.read("")
+    assert URI.read_str("abcdef", 5, 2) == ""
     with pytest.raises(InternetConstraintError):
-        UriParser(min_length=1).parse("abcdef", 5, 2)
-    assert is_ipv4("1.2.3.4", 9, 3) is False
+        IriFormat(grammar="uri", min_length=1).read("abcdef", 5, 2)
+    assert IPV4.is_valid("1.2.3.4", 9, 3) is False

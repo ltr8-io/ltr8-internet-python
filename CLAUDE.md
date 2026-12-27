@@ -8,22 +8,24 @@ Every module but `__init__.py` is private:
 |---|---|
 | `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
-| `_frozen.py` | What every parser and value shares: immutability, no subclass, the validation of options, equality, `repr` and pickle of a parser |
+| `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options |
+| `_format.py` | What every format shares: its reads and writes over a scan and a judgement, the faults a scan answers, the library's two refusals, equality, `repr` and pickle |
+| `_formats_address.py`, `_formats_host.py`, `_formats_text.py` | The eleven formats: of an address, a network and an EUI; of a host name, a host and a host and port; of a mailbox, a reference and a template |
 | `_scan_address.py` | The scans of an IPv4 or IPv6 address, a network and an EUI |
-| `_address.py` | The reads and writers of those, and their four parsers, which hold the lists of networks |
+| `_address.py` | The reads and writers of a network with its host bits, `address_text`, and the lists of networks a format holds |
 | `_punycode.py`, `_idna.py` | RFC 3492; RFC 5892's derived property, Appendix A's contexts, and RFC 5893's Bidi rule |
 | `_scan_name.py` | A host name, label by label, and a host |
-| `_name.py` | `HostName`, its parser, `parse_host`, the Punycode functions and the `idna_` functions |
-| `_scan_reference.py`, `_ranges.py`, `_reference.py` | The scan of a URI or IRI reference, `ucschar` and `iprivate`, `Iri` and its two parsers |
-| `_scan_mailbox.py`, `_mailbox.py` | The scans of a mailbox and of a host and port, `Mailbox` and its parser |
-| `_scan_template.py`, `_template.py` | The scan of a URI Template, `UriTemplate`, its expansion and its parser |
-| `_hostport.py` | `HostPort` and its parser |
+| `_name.py` | `HostName`, the host of a scan, the Punycode functions and the `idna_` functions |
+| `_scan_reference.py`, `_ranges.py`, `_reference.py` | The scan of a URI or IRI reference, `ucschar` and `iprivate`, `Iri` |
+| `_scan_mailbox.py`, `_mailbox.py` | The scans of a mailbox and of a host and port, `Mailbox` |
+| `_scan_template.py`, `_template.py` | The scan of a URI Template, `UriTemplate` and its expansion |
+| `_hostport.py` | `HostPort` |
 
 **The values are the host's where the host has one.** An address is an `ipaddress.IPv4Address` or
 `IPv6Address`, built from the octets of the library's own scan: the host reads a text loosely
 (`tests/test_library.py::test_where_ipaddress_takes_what_the_standard_refuses`). A network that
 holds host bits is an `IPv4Interface` or `IPv6Interface`, since no `IPv4Network` holds
-`10.0.0.1/8`; a network parser, which asks for none, answers a `IPv4Network` or `IPv6Network`. A
+`10.0.0.1/8`; a network format, which asks for none, answers a `IPv4Network` or `IPv6Network`. A
 host name, a reference, a mailbox, a template and a host with a port are the library's own. The
 text is a `str`, and no read takes `bytes`. The port judges a character against ASCII's, and never
 by `\d`, `str.isdigit`, `int` or `$`.
@@ -165,10 +167,10 @@ broken.
 - **Every case of the suite is asked, and passes**: 8,662 at the pin, of which 7,121 are run and
   1,541 skipped, all of `octets`. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
-  is asked of the plain read, a parser made with its options or with none, the read that answers
-  None, the one that answers whether, a range of a larger text, the judgement of the value by the
-  options, and the writer. A case is never changed to fit the port. The 15 cases of an option below
-  0 are run, and each is refused.
+  is asked of the format of its options, by each read, the read that answers None, the one that
+  answers whether, a range of a larger text, the read of the text as given, a value function and a
+  refusal of the caller's, and of each write. A case is never changed to fit the port. The 15
+  cases of an option below 0 are run, and each is refused.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_suite_that_is_not_fetched_fails`,
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer planted in a case
@@ -213,12 +215,27 @@ broken.
 - **What `ipaddress` reads loosely is stated, and each claim is run**
   (`::test_where_ipaddress_takes_what_the_standard_refuses`,
   `::test_where_ipaddress_refuses_what_the_standard_has`).
-- **Resolved options make one parser**, equal, hashed alike, and pickled whole
-  (`::test_resolved_options_make_one_parser`, `::test_values_pickle_and_compare_by_what_they_hold`).
-  Options that admit nothing raise when the parser is made (`::test_options_that_make_no_parser`).
+- **Resolved options make one format**, equal, hashed alike, and pickled whole
+  (`::test_resolved_options_make_one_format`,
+  `::test_values_and_formats_pickle_and_compare_by_what_they_hold`). Options that admit nothing
+  raise when the format is made (`::test_options_that_make_no_format`).
 - **No class is subclassed or made but by a read, and none changes**
   (`::test_no_class_is_subclassed`, `::test_a_value_is_made_by_a_read_alone`,
-  `::test_a_value_and_a_parser_do_not_change`).
+  `::test_a_value_and_a_format_do_not_change`).
+- **A refusal is handed the very text, its range, the format and why, by position, and a write's
+  is handed no value**
+  (`test_format.py::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why`,
+  `::test_a_write_refusal_is_handed_text_and_never_the_value`). Each protocol names what the formats
+  hand (`::test_the_protocols_name_what_the_formats_hand_and_the_library_holds_them`).
+- **A quiet read and the checks call no refusal and make no exception**, caught or not, as
+  `sys.monitoring` sees
+  (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`).
+  A search in `src/` that can stop early is a loop and no generator, which is closed by an
+  exception.
+- **A write answers a text that the format reads back, and writes no text it refuses**
+  (`::test_a_write_answers_the_text_it_reads_back_and_writes_no_text_it_refuses`). A value function
+  that answers None is a `TypeError`
+  (`::test_a_value_function_that_answers_none_is_a_type_error`).
 - **A `str` subclass is read by `str`'s own methods, and octets are no text**
   (`::test_a_str_subclass_is_read_by_its_own_text`, `::test_octets_are_no_text`).
 - **No module holds a mutable value that callers share, and the imports are the standard library's

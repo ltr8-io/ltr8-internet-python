@@ -1,11 +1,7 @@
-"""What every parser and value of the library shares: it does not change, and is not subclassed."""
+"""What every value of the library shares: it does not change, and is not subclassed; and the
+checks of a figure and of two lengths that a format's options are held to."""
 
-from functools import partial
 from operator import index
-from typing import Any
-
-from ._errors import InternetError
-from ._text import WHOLE
 
 
 def no_subclass(cls: type) -> None:
@@ -39,15 +35,6 @@ def whole(name: str, given: object) -> int | None:
     return index(given)
 
 
-def flag(name: str, given: object, default: bool) -> bool:
-    """An option that is a bool, at ``default`` where it is unset."""
-    if given is None:
-        return default
-    if not isinstance(given, bool):
-        raise TypeError(f"{name} must be a bool, not {type(given).__name__}")
-    return bool(given)
-
-
 def lengths(
     min_length: object, max_length: object, default: int, upper: int, *, floor: int
 ) -> tuple[int, int]:
@@ -64,50 +51,3 @@ def lengths(
     if least is not None and least > resolved:
         raise ValueError("min_length is above max_length, set or by default")
     return 0 if least is None else least, resolved
-
-
-class Parser[V](Frozen):
-    """
-    What every parser has: the reads of the one it is, ``try_parse`` and ``is_valid`` of its
-    ``parse``, equality and a hash of its resolved options, a ``repr`` and a pickle of the options
-    that differ from what unset is.
-    """
-
-    __slots__ = ()
-
-    def _key(self) -> tuple[Any, ...]:
-        """The options as the library holds them, which equality and the hash read."""
-        raise NotImplementedError
-
-    def _given(self) -> dict[str, Any]:
-        """The options that the constructor is given again, by name, where they are set."""
-        raise NotImplementedError
-
-    def parse(self, text: str, /, pos: int = 0, endpos: int = WHOLE) -> V:
-        raise NotImplementedError
-
-    def try_parse(self, text: str, /, pos: int = 0, endpos: int = WHOLE) -> V | None:
-        """As ``parse``, with None in place of a refusal. A wrong type still raises."""
-        try:
-            return self.parse(text, pos, endpos)
-        except InternetError:
-            return None
-
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return self.try_parse(text, pos, endpos) is not None
-
-    def __eq__(self, other: object) -> bool:
-        if type(other) is not type(self):
-            return NotImplemented
-        return bool(self._key() == other._key())
-
-    def __hash__(self) -> int:
-        return hash((type(self), self._key()))
-
-    def __repr__(self) -> str:
-        given = ", ".join(f"{name}={value!r}" for name, value in self._given().items())
-        return f"{type(self).__name__}({given})"
-
-    def __reduce__(self) -> tuple[Any, ...]:
-        return partial(type(self), **self._given()), ()

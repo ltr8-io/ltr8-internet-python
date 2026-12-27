@@ -5,6 +5,75 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The parsers become formats, each of which reads its type and writes it, as the Java port's `main`
+has them for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names. Every answer of
+a read of a `str` is the answer 1.0.0 gave.
+
+What a caller of 1.0.0 loses:
+
+- The ten parsers: `IPv4AddressParser`, `IPv6AddressParser`, `IPv4NetworkParser`,
+  `IPv6NetworkParser`, `HostNameParser`, `HostPortParser`, `MailboxParser`, `UriParser`,
+  `IriParser` and `UriTemplateParser`, with their `parse`, `try_parse`, `is_valid`, `violation`
+  and options.
+- The statics that read and wrote: `parse_ipv4`, `parse_ipv6`, `parse_eui48`, `parse_eui64`,
+  `parse_host`, `parse_uri` and `parse_iri`, each with its `try_parse_` and `is_` form, and
+  `eui48_text`, `eui64_text` and `host_text`.
+- The class methods `parse`, `try_parse` and `is_valid` of `HostName`, `HostPort`, `Mailbox` and
+  `UriTemplate`.
+
+What it gains:
+
+- Eleven formats, each an immutable object made by its constructor of keywords:
+  `Ipv4AddressFormat` and `Ipv6AddressFormat` (`within`, `excluding`), `Ipv4NetworkFormat` and
+  `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`), `EuiFormat` (`width`,
+  `'eui48'` or `'eui64'`), `HostNameFormat` (`allow_idn`), `HostFormat`, `HostPortFormat`
+  (`allow_idn`, `allow_no_port`, `min_port`, `max_port`), `MailboxFormat`
+  (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`), `IriFormat`
+  (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `allow_relative`,
+  `allow_fragment`) and `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each takes
+  `read_refusal` and `write_refusal` too, has `STANDARD`, the format of no option, and answers what
+  holds in it, the defaults included.
+- Each format's reads: `read`, of its type, `read_str`, the text as given, and `read_value`, a
+  value of the caller's made from the parts, each with a `try_` beside it and `is_valid`, each of a
+  text and of a range of one. An EUI's `read` answers `bytes`, as `parse_eui48` did, and
+  `read_int` its `int`.
+- Each format's writes: `write`, of its type, `write_str`, the caller's text as given, and of an
+  address, a network and an EUI `write_value`, of the parts a value function is handed, and an EUI's
+  `write_int`, each answering a `str`, with an `is_writable` of each, true exactly where the write
+  would write. A write answers a text that the format reads back, and writes no text the format's
+  options refuse.
+- Each format's `ReadRefusal` and `WriteRefusal`, the methods a refusal of the caller's has, which
+  answer the exception a refused read or write raises. Each is handed the format and why, and a
+  read's the very object the read was given and its range. Beside `syntax`, `constraint` and
+  `length` are `bound`, of a network's prefix, a port and a template's level, handed the figure and
+  its bound, `host_bits`, of a network's host bits, handed its prefix length, and a write's
+  `unwritable`, handed the reason alone. A reference's `constraint` is handed the index past its
+  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own.
+- `InternetTextError`, a `ValueError` and no `InternetError`, with a `reason` of its own,
+  `InternetTextReason`: what a write raises by default for a value that no text of the form
+  spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
+  the format's (`'EUI_WIDTH'`), and a network's parts whose prefix length is past the family's width
+  (`'PREFIX_LENGTH'`).
+
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table gives the one for each.
+- A boolean option is a `bool`: `None`, which 1.0.0 read as unset, is a `TypeError`. The defaults
+  are 1.0.0's.
+- `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option
+  broken; `write(value)` raises the refusal that names it. A network format's `write` and
+  `is_writable` of an `IPv4Interface` or `IPv6Interface`, which `violation` judged, answering
+  `ZERO_HOST_BITS` where it held host bits and raising a `ValueError` for a zone, raise a
+  `TypeError`: a format writes a network, and `network_text` an interface.
+- A write of an EUI of another width, a `ValueError` of `eui48_text`, is an `InternetTextError` of
+  `EUI_WIDTH`, and a write of an address with a zone identifier, a `ValueError` of `address_text`,
+  is one of `SCOPED_ADDRESS`. Both are `ValueError`s still.
+
+`parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text` and
+`address_text` are kept, since no format's call equals them: they read and write a network's host
+bits, which a format refuses. The values, the Punycode and `idna_` functions, the refusals and
+their reasons and constraints are unchanged.
+
 ## 1.0.0 - 2026-12-17
 
 The first release. It reads the text forms of network identifiers, each to its standard: IPv4 and

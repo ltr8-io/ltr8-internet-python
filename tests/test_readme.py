@@ -8,6 +8,44 @@ from tests import test_conformance_suite as suite
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 
+# The public names of 1.0.0 that the formats took the place of.
+REMOVED = [
+    "HostNameParser",
+    "HostPortParser",
+    "IPv4AddressParser",
+    "IPv4NetworkParser",
+    "IPv6AddressParser",
+    "IPv6NetworkParser",
+    "IriParser",
+    "MailboxParser",
+    "UriParser",
+    "UriTemplateParser",
+    "eui48_text",
+    "eui64_text",
+    "host_text",
+    "is_eui48",
+    "is_eui64",
+    "is_host",
+    "is_ipv4",
+    "is_ipv6",
+    "is_iri",
+    "is_uri",
+    "parse_eui48",
+    "parse_eui64",
+    "parse_host",
+    "parse_ipv4",
+    "parse_ipv6",
+    "parse_iri",
+    "parse_uri",
+    "try_parse_eui48",
+    "try_parse_eui64",
+    "try_parse_host",
+    "try_parse_ipv4",
+    "try_parse_ipv6",
+    "try_parse_iri",
+    "try_parse_uri",
+]
+
 
 def test_the_examples_run() -> None:
     blocks = re.findall(r"```python\n(.*?)```", README, re.DOTALL)
@@ -30,6 +68,13 @@ def test_every_public_name_is_in_the_surface_table_and_no_other_is() -> None:
     assert "`...SyntaxError`" in table
 
 
+def test_every_removed_name_is_in_the_table_of_what_replaces_it() -> None:
+    table = README[README.index("## What the formats replace") : README.index("## Rules a")]
+    for name in REMOVED:
+        assert f"`{name}" in table, name
+        assert not hasattr(library, name), name
+
+
 def test_the_conformance_figures_are_the_suites() -> None:
     section = README[README.index("## Conformance") : README.index("## Unicode")]
     assert f"{suite.TOTAL:,} cases in {len(suite.FAMILIES)} files" in section
@@ -43,11 +88,11 @@ def test_the_limits_are_the_libraries() -> None:
     assert "| URI reference, IRI reference | 8,192 code points | 65,536 |" in table
     assert "| URI Template | 8,192 code points | 65,536 |" in table
     assert "| Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 |" in table
-    assert library.UriParser().max_length == 8192
-    assert library.IriParser(max_length=65536).max_length == 65536
-    assert library.UriTemplateParser().max_length == 8192
-    assert library.MailboxParser(allow_dot_atom_domain=True).max_length == 1024
-    assert library.MailboxParser(allow_dot_atom_domain=True, max_length=8192).max_length == 8192
+    assert library.IriFormat(grammar="uri").max_length == 8192
+    assert library.IriFormat(max_length=65536).max_length == 65536
+    assert library.UriTemplateFormat().max_length == 8192
+    assert library.MailboxFormat(allow_dot_atom_domain=True).max_length == 1024
+    assert library.MailboxFormat(allow_dot_atom_domain=True, max_length=8192).max_length == 8192
 
 
 def test_the_python_and_unicode_table_is_what_the_hosts_have() -> None:

@@ -50,35 +50,36 @@ def _encoded_names(count: int) -> str:
 
 def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
     """The texts to try, by name: the text, the read, and the kind of budget."""
-    uri = lib.UriParser(max_length=65536).parse
-    iri = lib.IriParser(max_length=65536).parse
-    template = lib.UriTemplateParser(max_length=65536).parse
-    dot_atom = lib.MailboxParser(allow_dot_atom_domain=True, max_length=8192).parse
+    uri = lib.IriFormat(grammar="uri", max_length=65536).read
+    iri = lib.IriFormat(max_length=65536).read
+    template = lib.UriTemplateFormat(max_length=65536).read
+    dot_atom = lib.MailboxFormat(allow_dot_atom_domain=True, max_length=8192).read
     pairs = max(n // 2, 1)
+    name_read = lib.HostNameFormat.STANDARD.read
     return {
-        "name: u.u.u": ("\u00fc." * pairs + "\u00fc", lib.HostName.parse, "name"),
-        "name: a.a.a": ("a." * pairs + "a", lib.HostName.parse, "name"),
-        "name: 63-char labels": (("a" * 63 + ".") * (n // 64) + "a", lib.HostName.parse, "name"),
-        "name: right to left": ("\u0627." * pairs + "\u0627", lib.HostName.parse, "name"),
-        "name: xn-- labels": ("xn--bcher-kva." * (n // 14) + "a", lib.HostName.parse, "name"),
+        "name: u.u.u": ("\u00fc." * pairs + "\u00fc", name_read, "name"),
+        "name: a.a.a": ("a." * pairs + "a", name_read, "name"),
+        "name: 63-char labels": (("a" * 63 + ".") * (n // 64) + "a", name_read, "name"),
+        "name: right to left": ("\u0627." * pairs + "\u0627", name_read, "name"),
+        "name: xn-- labels": ("xn--bcher-kva." * (n // 14) + "a", name_read, "name"),
         "name: ZWJ labels": (
             "\u0915\u094d\u200d\u0937." * (n // 4) + "a",
-            lib.HostName.parse,
+            lib.HostNameFormat.STANDARD.read,
             "name",
         ),
         "name: 58-char U-labels": (
             ("\u00fc" * 58 + ".") * (n // 59) + "a",
-            lib.HostName.parse,
+            lib.HostNameFormat.STANDARD.read,
             "name",
         ),
         "name: A.7 labels": (
             ("\u30fb" * 55 + "\u30a2.") * (n // 57) + "a",
-            lib.HostName.parse,
+            lib.HostNameFormat.STANDARD.read,
             "name",
         ),
         "name: A.8 labels": (
             ("\u0628" + "\u0660" * 55 + ".") * (n // 57) + "a",
-            lib.HostName.parse,
+            lib.HostNameFormat.STANDARD.read,
             "name",
         ),
         "idna: A.7 one label": ("\u30fb" * n + "\u30a2", lib.idna_character_violation, "name"),
@@ -92,11 +93,11 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
             lib.idna_character_violation,
             "name",
         ),
-        "name: late fault": ("a." * pairs + "-", lib.HostName.parse, "name"),
-        "host: bracket": ("[" + "1:" * pairs, lib.parse_host, "other"),
-        "ipv6: long": (":".join(["1"] * 8) + "x" * n, lib.parse_ipv6, "other"),
+        "name: late fault": ("a." * pairs + "-", name_read, "name"),
+        "host: bracket": ("[" + "1:" * pairs, lib.HostFormat.STANDARD.read, "other"),
+        "ipv6: long": (":".join(["1"] * 8) + "x" * n, lib.Ipv6AddressFormat.STANDARD.read, "other"),
         "network: long prefix": ("1.2.3.4/" + "1" * n, lib.parse_ipv4_network, "other"),
-        "host-port: name": ("\u00fc." * pairs + "a:80", lib.HostPort.parse, "name"),
+        "host-port: name": ("\u00fc." * pairs + "a:80", lib.HostPortFormat.STANDARD.read, "name"),
         "uri: path": ("s:" + "a/" * min(pairs, 32000), uri, "other"),
         "uri: percent": ("s:" + "%41" * min(n // 3, 21000), uri, "other"),
         "iri: ucschar": ("s:/" + "\u00fc" * min(n, 32000), iri, "other"),
@@ -115,14 +116,14 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
         "template: encoded names": (_encoded_names(256), template, "other"),
         "template: modifiers": ("{a:9999,b*}" * min(n // 11, 5000), template, "other"),
         "mailbox: dot atoms": ("a." * 2000 + "a@" + "b." * 2000 + "b", dot_atom, "other"),
-        "mailbox: local part": ("a." * pairs + "@x.com", lib.Mailbox.parse, "other"),
+        "mailbox: local part": ("a." * pairs + "@x.com", lib.MailboxFormat.STANDARD.read, "other"),
         "mailbox: domain": (
             "a@" + "\u00fc." * pairs + "a",
-            lib.MailboxParser(allow_internationalized=True).parse,
+            lib.MailboxFormat(allow_internationalized=True).read,
             "name",
         ),
         "punycode: long": ("a" * n, lib.decode_punycode, "other"),
-        "eui: long": ("0" * n, lib.parse_eui48, "other"),
+        "eui: long": ("0" * n, lib.EuiFormat.STANDARD.read, "other"),
     }
 
 
