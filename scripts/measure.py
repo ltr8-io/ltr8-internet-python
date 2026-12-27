@@ -122,6 +122,21 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
             lib.MailboxFormat(allow_internationalized=True).read,
             "name",
         ),
+        "octets: name u.u.u": (
+            "\u00fc." * pairs + "\u00fc",
+            lambda text: name_read(text.encode()),
+            "name",
+        ),
+        "octets: iri of subparts": (
+            "s:/" + "\u00ff" * min(n, 32000),
+            lambda text: iri(text.encode("latin-1")),
+            "other",
+        ),
+        "octets: iri ucschar": (
+            "s:/" + "\u00fc" * min(n, 32000),
+            lambda t: iri(t.encode()),
+            "other",
+        ),
         "punycode: long": ("a" * n, lib.decode_punycode, "other"),
         "eui: long": ("0" * n, lib.EuiFormat.STANDARD.read, "other"),
     }

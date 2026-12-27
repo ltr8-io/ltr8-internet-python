@@ -1,15 +1,18 @@
 """What no case of the suite states: the surface, the values, the options, and what a read does."""
 
 import ast
+import contextlib
 import importlib
 import inspect
 import ipaddress
 import pickle
+import random
 import sys
 import tomllib
 import tracemalloc
 import typing
 import unicodedata
+from array import array
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -17,6 +20,7 @@ from typing import Any
 
 import pytest
 from ltr8.unicode_identifier import script_of
+from ltr8.unicode_units import utf8_refusal
 
 import ltr8.internet as library
 from ltr8.internet import (
@@ -50,6 +54,7 @@ from ltr8.internet import (
     parse_ipv6_network,
     try_parse_ipv6_network,
 )
+from ltr8.internet._octets import SUBPART, Decoded
 
 IPV4 = Ipv4AddressFormat.STANDARD
 IPV6 = Ipv6AddressFormat.STANDARD
@@ -65,7 +70,7 @@ IRI = IriFormat.STANDARD
 TEMPLATE = UriTemplateFormat.STANDARD
 SRC = Path(__file__).resolve().parent.parent / "src" / "ltr8" / "internet"
 # Aliases of types, which are no class and have no module of their own.
-TYPES = {"Host", "Constraint", "PunycodeLimit"} | {
+TYPES = {"Host", "Constraint", "PunycodeLimit", "Octets"} | {
     n for n in library.__all__ if n.endswith("Reason")
 }
 PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
@@ -73,7 +78,7 @@ PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
 
 def test_the_surface_is_what_all_names() -> None:
     assert library.__all__ == sorted(library.__all__)
-    assert len(set(library.__all__)) == len(library.__all__) == 75
+    assert len(set(library.__all__)) == len(library.__all__) == 76
     for name, thing in PUBLIC:
         if name not in TYPES:
             assert thing.__module__ == "ltr8.internet", name
@@ -179,7 +184,7 @@ def test_a_refusal_has_exactly_its_public_attributes() -> None:
     assert attributes(syntax.value) == {"index", "reason"}
     with pytest.raises(library.InternetConstraintError) as constraint:
         IriFormat(grammar="uri", max_length=1).read("ab")
-    assert attributes(constraint.value) == {"bound", "constraint"}
+    assert attributes(constraint.value) == {"bound", "constraint", "count"}
     with pytest.raises(library.PunycodeLimitError) as limit:
         library.decode_punycode("a" * 257)
     assert attributes(limit.value) == {"bound", "index", "limit"}
@@ -591,32 +596,87 @@ def test_a_str_subclass_is_read_by_its_own_text() -> None:
 @pytest.mark.parametrize(
     "read",
     [
-        IPV4.read,
-        IPV6.read,
-        parse_ipv4_network,
-        NETWORK4.read,
-        EUI48.read,
-        NAME.read,
-        HOST.read,
-        HOST_PORT.read,
-        URI.read,
-        IRI.read,
-        MAILBOX.read,
         TEMPLATE.read,
+        TEMPLATE.try_read,
+        TEMPLATE.is_valid,
+        TEMPLATE.read_str,
         library.decode_punycode,
-        IPV4.try_read,
-        IPV4.is_valid,
-        NAME.is_valid,
-        NAME.read_str,
-        NAME.try_read_str,
         IRI.write_str,
         IRI.is_writable_str,
     ],
 )
-def test_octets_are_no_text(read: Callable[..., object]) -> None:
+def test_a_template_and_the_reads_of_no_format_take_no_octets(read: Callable[..., object]) -> None:
     for octets in (b"1.2.3.4", bytearray(b"1.2.3.4"), memoryview(b"1.2.3.4"), None, 4):
-        with pytest.raises(TypeError, match="must be a str"):
+        with pytest.raises(TypeError, match=r"must be a str, not"):
             read(octets)
+
+
+@pytest.mark.parametrize(
+    "read", [IPV4.read, IPV4.try_read, IPV4.is_valid, NAME.read_str, NAME.try_read_str]
+)
+def test_a_format_takes_a_str_or_octets_and_nothing_else(read: Callable[..., object]) -> None:
+    for wrong in (None, 4, object(), ["1"]):
+        with pytest.raises(TypeError, match="must be a str, bytes, a bytearray or a memoryview"):
+            read(wrong)
+
+
+def test_octets_are_read_in_place_and_their_index_counts_octets() -> None:
+    e_acute = "\U000000e9"
+    for octets in (b"1.2.3.4", bytearray(b"1.2.3.4"), memoryview(b"1.2.3.4")):
+        assert IPV4.read(octets) == ipaddress.IPv4Address("1.2.3.4")
+        assert IPV4.read_str(octets) == "1.2.3.4"
+    assert parse_ipv4_network(bytearray(b"10.1.2.3/8")) == ipaddress.IPv4Interface("10.1.2.3/8")
+    with pytest.raises(library.NetworkSyntaxError) as network:
+        parse_ipv4_network(b"\xc3\xa910.1.2.3/\xff", 2)
+    assert (network.value.reason, network.value.index) == ("PREFIX_LENGTH", 11)
+    text = f"{e_acute}a.b{e_acute}".encode()
+    assert MAILBOX.try_read(text) is None
+    name = NAME.read(text, 2, 7)
+    assert (name.ascii, name.unicode) == ("a.xn--b-bga", f"a.b{e_acute}")
+    # The octet E2 82, cut short, is one subpart, refused where a lone surrogate is, at its first.
+    with pytest.raises(library.HostSyntaxError) as raised:
+        NAME.read(b"ab\xe2\x82.c")
+    assert (raised.value.reason, raised.value.index) == ("CHARACTER_NOT_PERMITTED", 2)
+    with pytest.raises(library.HostSyntaxError) as raised:
+        NAME.read(f"{e_acute}\U0001f600".encode() + b"\xff")
+    assert raised.value.index == 2
+    # A length counts each subpart as one code point.
+    with pytest.raises(library.IriConstraintError) as long:
+        IriFormat(max_length=3).read(b"ab\xe2\x82\xff")
+    assert long.value.constraint == "MAX_LENGTH"
+    assert IriFormat(max_length=4).try_read(b"ab\xe2\x82\xff") is None
+    # A view of wider items is cast where it is of bytes, and refused where it is not.
+    # A view of one-octet items of another format: typeshed's memoryview of bytes, which the
+    # library's hint, a memoryview of int, does not name, and which Python 3.12 cannot subscript.
+    assert IPV4.is_valid(memoryview(b"1.2.3.4").cast("c"))  # type: ignore[arg-type]
+    assert IPV4.is_valid(memoryview(b"1.2.3.4.").cast("B", (2, 4)), 0, 7)
+    with pytest.raises(TypeError, match="wider items"):
+        IPV4.read(memoryview(array("H", [0x2E31, 0x2E32])))
+    with pytest.raises(TypeError, match="one run of bytes"):
+        IPV4.read(memoryview(b"1x.x2x.x3x.x4")[::2])
+
+
+def test_a_bytearray_read_is_released_and_may_be_resized() -> None:
+    held = bytearray(b"1.2.3.x")
+    for read in (IPV4.try_read, IPV4.is_valid, IPV4.read):
+        with contextlib.suppress(library.AddressSyntaxError):
+            read(held)
+        held.extend(b"y")
+        del held[-1]
+    # A refusal kept, with the frames of its traceback, holds no view of the octets: each view the
+    # read made is released before it raises, and the octets may be resized.
+    refusing: list[Callable[[bytearray], object]] = [IPV4.read, NETWORK4.read, parse_ipv4_network]
+    for refuse in refusing:
+        octets = bytearray(b"1.2.3.4/x")
+        with pytest.raises((library.AddressSyntaxError, library.NetworkSyntaxError)) as kept:
+            refuse(octets)
+        octets.extend(b"y")
+        assert kept.value.__traceback__ is not None
+    long = bytearray(b"s:/" + b"a" * 9000)
+    with pytest.raises(library.IriConstraintError) as kept_long:
+        IRI.read(long)
+    long.extend(b"y")
+    assert kept_long.value.count == 9003
 
 
 def test_a_range_is_read_as_re_reads_it() -> None:
@@ -728,6 +788,17 @@ def test_a_host_and_port_that_is_refused_for_its_host_has_the_hosts_refusal_as_i
         HOST_PORT.write_str("a..b:80")
     assert written.value.__cause__.reason == "EMPTY_LABEL"  # type: ignore[union-attr]
     assert written.value.__context__ is None
+    # Of octets, the cause is the host's refusal of the text they are, at the octet index.
+    for given in (
+        b"x\xc3\xa9..b:80",
+        bytearray(b"x\xc3\xa9..b:80"),
+        memoryview(b"x\xc3\xa9..b:80"),
+    ):
+        with pytest.raises(library.HostPortSyntaxError) as octets:
+            HOST_PORT.read(given, 1)
+        assert (octets.value.reason, octets.value.index) == ("HOST", 4)
+        assert octets.value.__cause__.reason == "EMPTY_LABEL"  # type: ignore[union-attr]
+        assert octets.value.__cause__.index == 4  # type: ignore[union-attr]
 
 
 def test_the_errors_are_the_documented_classes() -> None:
@@ -837,6 +908,51 @@ def test_a_lone_surrogate_and_a_pair_are_one_code_point_each() -> None:
     with pytest.raises(library.UriTemplateConstraintError):
         UriTemplateFormat(max_length=0).read("a")
     assert MailboxFormat(allow_dot_atom_domain=True, max_length=3).read("a@b").domain == "b"
+
+
+def test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound() -> None:
+    smile = "\U0001f600"
+    cases: list[tuple[Any, str | bytes, str, int, int]] = [
+        (IriFormat(max_length=3), f"a{smile}{smile}{smile}", "MAX_LENGTH", 4, 3),
+        (IriFormat(min_length=5), f"{smile}/{smile}", "MIN_LENGTH", 3, 5),
+        (IriFormat(max_length=3), f"a{smile}{smile}{smile}".encode(), "MAX_LENGTH", 4, 3),
+        (IriFormat(max_length=2), b"a\xe2\x82\xff", "MAX_LENGTH", 3, 2),
+        (UriTemplateFormat(max_length=1), f"{smile}{smile}", "MAX_LENGTH", 2, 1),
+        (
+            MailboxFormat(allow_dot_atom_domain=True, allow_internationalized=True, max_length=4),
+            f"a@{smile}.{smile}",
+            "MAX_LENGTH",
+            5,
+            4,
+        ),
+    ]
+    for fmt, text, constraint, count, bound in cases:
+        with pytest.raises(library.InternetConstraintError) as raised:
+            fmt.read(text)
+        error: Any = raised.value
+        assert (error.constraint, error.count, error.bound) == (constraint, count, bound)
+        assert error.args[1:] == (constraint, bound, count)
+        assert pickle.loads(pickle.dumps(error)).count == count
+        # A range's count is of the range alone.
+        if isinstance(text, str):
+            with pytest.raises(library.InternetConstraintError) as ranged:
+                fmt.read(smile + text + smile, 1, 1 + len(text))
+            assert ranged.value.count == count  # type: ignore[attr-defined]
+    # A write counts the text it would have written.
+    long = IriFormat.STANDARD.read(f"a{smile}{smile}{smile}")
+    with pytest.raises(library.IriConstraintError) as written:
+        IriFormat(max_length=3).write(long)
+    assert (written.value.count, written.value.bound) == (4, 3)
+    with pytest.raises(library.IriConstraintError) as given:
+        IriFormat(min_length=9).write_str(smile * 2)
+    assert (given.value.count, given.value.bound) == (2, 9)
+    # Every other constraint carries no count.
+    with pytest.raises(library.IriConstraintError) as other:
+        IriFormat(allow_fragment=False).read("a#b")
+    assert (other.value.count, other.value.bound) == (None, None)
+    with pytest.raises(library.UriTemplateConstraintError) as level:
+        UriTemplateFormat(max_level=1).read("{+a}")
+    assert (level.value.count, level.value.bound) == (None, None)
 
 
 @pytest.mark.parametrize("character", WIDTHS)
@@ -1297,3 +1413,35 @@ def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
     with pytest.raises(InternetConstraintError):
         IriFormat(grammar="uri", min_length=1).read("abcdef", 5, 2)
     assert IPV4.is_valid("1.2.3.4", 9, 3) is False
+
+
+def test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does() -> None:
+    pieces = [b"a", b"\xc3\xa9", b"\xe2\x82\xac", b"\xf0\x9f\x98\x80", b"\xef\xbf\xbd"]
+    broken = [b"\x80", b"\xbf", b"\xc0\xaf", b"\xe2\x82", b"\xed\xa0\x80", b"\xf4\x90", b"\xff"]
+    rng = random.Random(3629)
+    for _ in range(3000):
+        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 9)))
+        view = memoryview(octets)
+        decoded = Decoded(view, 0, len(octets))
+        # The host's decoder, read with each U+FFFD it writes for a subpart told from one of the
+        # octets' own: the slow path, by the library's own judgement of UTF-8, is the reference.
+        assert decoded.text == decoded._each_subpart()
+        # Each code point's octet index, found from the reference's own walk.
+        starts: list[int] = []
+        at = 0
+        while at < len(octets):
+            refusal = utf8_refusal(octets, at)
+            if refusal is not None and refusal.index == at:
+                starts.append(at)
+                at += refusal.length
+                continue
+            starts.append(at)
+            at += len(chr(ord(octets[at:].decode("utf-8", "replace")[0])).encode())
+        starts.append(len(octets))
+        assert len(starts) == len(decoded.text) + 1
+        assert [decoded.octet_index(i) for i in range(len(starts))] == starts
+        assert decoded.text.count(SUBPART) == sum(
+            1
+            for i in range(len(starts) - 1)
+            if utf8_refusal(octets, starts[i], starts[i + 1]) is not None
+        )

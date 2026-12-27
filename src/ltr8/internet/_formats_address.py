@@ -48,6 +48,7 @@ from ._format import (
     set_fields,
 )
 from ._frozen import no_subclass, whole
+from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_eui, scan_ipv4, scan_ipv6, scan_network
 
 EuiWidth = Literal["eui48", "eui64"]
@@ -106,7 +107,7 @@ class EuiFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "EuiFormat",
@@ -180,7 +181,7 @@ class EuiFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> bytes:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bytes:
         """
         The octets of the EUI that the text, or the range of it, is.
 
@@ -191,21 +192,21 @@ class EuiFormat(Format):
         """
         return self._read(text, pos, endpos)  # type: ignore[no-any-return]
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> bytes | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bytes | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         return self._try(text, pos, endpos)  # type: ignore[no-any-return]
 
-    def read_int(self, text: str, /, pos: int = 0, endpos: int = END) -> int:
+    def read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> int:
         """The EUI as one number, its first octet the most significant, where ``read`` reads it."""
         return int.from_bytes(self._read(text, pos, endpos), "big")
 
-    def try_read_int(self, text: str, /, pos: int = 0, endpos: int = END) -> int | None:
+    def try_read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> int | None:
         """As ``read_int``, with None in place of a refusal."""
         found = self._try(text, pos, endpos)
         return None if found is None else int.from_bytes(found, "big")
 
     def read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the EUI's number, as ``read_int`` answers it, called once and only
@@ -218,21 +219,21 @@ class EuiFormat(Format):
         return made(value(int.from_bytes(self._read(text, pos, endpos), "big")))
 
     def try_read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else made(value(int.from_bytes(found, "big")))
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -350,10 +351,14 @@ class _Address(Format):
 
     # The reads, which the two formats name with their own types.
 
-    def _read_value(self, text: str, value: Callable[[int], Any], pos: int, endpos: int) -> Any:
+    def _read_value(
+        self, text: str | Octets, value: Callable[[int], Any], pos: int, endpos: int
+    ) -> Any:
         return made(value(self._read(text, pos, endpos)))
 
-    def _try_read_value(self, text: str, value: Callable[[int], Any], pos: int, endpos: int) -> Any:
+    def _try_read_value(
+        self, text: str | Octets, value: Callable[[int], Any], pos: int, endpos: int
+    ) -> Any:
         found = self._try(text, pos, endpos)
         return None if found is None else made(value(found))
 
@@ -398,7 +403,7 @@ class Ipv4AddressFormat(_Address):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4AddressFormat",
@@ -411,7 +416,7 @@ class Ipv4AddressFormat(_Address):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4AddressFormat",
@@ -487,7 +492,7 @@ class Ipv4AddressFormat(_Address):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv4Address:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> IPv4Address:
         """
         The address that the text, or the range of it, is, held to the options.
 
@@ -498,13 +503,15 @@ class Ipv4AddressFormat(_Address):
         """
         return IPv4Address(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv4Address | None:
+    def try_read(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = END
+    ) -> IPv4Address | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else IPv4Address(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the address's 32 bits, an ``int``, called once and only for a
@@ -517,20 +524,20 @@ class Ipv4AddressFormat(_Address):
         return self._read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
     def try_read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         return self._try_read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -625,7 +632,7 @@ class Ipv6AddressFormat(_Address):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6AddressFormat",
@@ -638,7 +645,7 @@ class Ipv6AddressFormat(_Address):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6AddressFormat",
@@ -719,7 +726,7 @@ class Ipv6AddressFormat(_Address):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv6Address:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> IPv6Address:
         """
         The address that the text, or the range of it, is, held to the options.
 
@@ -730,13 +737,15 @@ class Ipv6AddressFormat(_Address):
         """
         return IPv6Address(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv6Address | None:
+    def try_read(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = END
+    ) -> IPv6Address | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else IPv6Address(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the address's 128 bits, an ``int``, called once and only for a
@@ -749,20 +758,20 @@ class Ipv6AddressFormat(_Address):
         return self._read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
     def try_read_value[T](
-        self, text: str, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         return self._try_read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -903,12 +912,12 @@ class _Network(Format):
         return number, length
 
     def _read_value(
-        self, text: str, value: Callable[[int, int], Any], pos: int, endpos: int
+        self, text: str | Octets, value: Callable[[int, int], Any], pos: int, endpos: int
     ) -> Any:
         return made(value(*self._read(text, pos, endpos)))
 
     def _try_read_value(
-        self, text: str, value: Callable[[int, int], Any], pos: int, endpos: int
+        self, text: str | Octets, value: Callable[[int, int], Any], pos: int, endpos: int
     ) -> Any:
         found = self._try(text, pos, endpos)
         return None if found is None else made(value(*found))
@@ -972,7 +981,7 @@ class Ipv4NetworkFormat(_Network):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4NetworkFormat",
@@ -985,7 +994,7 @@ class Ipv4NetworkFormat(_Network):
 
         def host_bits(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4NetworkFormat",
@@ -997,7 +1006,7 @@ class Ipv4NetworkFormat(_Network):
 
         def bound(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4NetworkFormat",
@@ -1011,7 +1020,7 @@ class Ipv4NetworkFormat(_Network):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv4NetworkFormat",
@@ -1109,7 +1118,7 @@ class Ipv4NetworkFormat(_Network):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv4Network:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> IPv4Network:
         """
         The network that the text, or the range of it, is, held to the rule and the options.
 
@@ -1120,13 +1129,15 @@ class Ipv4NetworkFormat(_Network):
         """
         return IPv4Network(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv4Network | None:
+    def try_read(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = END
+    ) -> IPv4Network | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else IPv4Network(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the network's 32 bits and its prefix length, each an ``int``,
@@ -1139,20 +1150,20 @@ class Ipv4NetworkFormat(_Network):
         return self._read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
     def try_read_value[T](
-        self, text: str, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         return self._try_read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -1255,7 +1266,7 @@ class Ipv6NetworkFormat(_Network):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6NetworkFormat",
@@ -1268,7 +1279,7 @@ class Ipv6NetworkFormat(_Network):
 
         def host_bits(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6NetworkFormat",
@@ -1280,7 +1291,7 @@ class Ipv6NetworkFormat(_Network):
 
         def bound(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6NetworkFormat",
@@ -1294,7 +1305,7 @@ class Ipv6NetworkFormat(_Network):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "Ipv6NetworkFormat",
@@ -1392,7 +1403,7 @@ class Ipv6NetworkFormat(_Network):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv6Network:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> IPv6Network:
         """
         The network that the text, or the range of it, is, held to the rule and the options.
 
@@ -1403,13 +1414,15 @@ class Ipv6NetworkFormat(_Network):
         """
         return IPv6Network(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> IPv6Network | None:
+    def try_read(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = END
+    ) -> IPv6Network | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else IPv6Network(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the network's 128 bits and its prefix length, each an ``int``,
@@ -1422,20 +1435,20 @@ class Ipv6NetworkFormat(_Network):
         return self._read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
     def try_read_value[T](
-        self, text: str, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[int, int], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         return self._try_read_value(text, value, pos, endpos)  # type: ignore[no-any-return]
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 

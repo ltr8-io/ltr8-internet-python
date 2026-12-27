@@ -19,6 +19,7 @@ from ipaddress import (
 from typing import Any, cast
 
 from ._errors import Fail, NetworkSyntaxError
+from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
 from ._text import WHOLE, part, read
 
@@ -30,7 +31,7 @@ SCOPE = cast(Any, IPv6Address).scope_id.fget
 IPNetwork = IPv4Interface | IPv6Interface | IPv4Network | IPv6Network
 
 
-def parse_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv4Interface:
+def parse_ipv4_network(text: str | Octets, /, pos: int = 0, endpos: int = WHOLE) -> IPv4Interface:
     """
     Reads an IPv4 network as RFC 4632 writes it: an address, ``/``, and a prefix length of one to
     three digits with no leading zero, at most 32. The host bits are kept, so the value is an
@@ -38,28 +39,44 @@ def parse_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv4I
 
     Raises:
         NetworkSyntaxError: if the text is none.
-        TypeError: if the text is not a ``str`` or a position is no ``int``.
+        TypeError: if the text is not a ``str`` or octets, or a position is no ``int``.
     """
     return _interface4(
-        read(text, pos, endpos, lambda s: scan_network(s, IPV4_WIDTH), NetworkSyntaxError)
+        read(
+            text,
+            pos,
+            endpos,
+            lambda s: scan_network(s, IPV4_WIDTH),
+            NetworkSyntaxError,
+            octets=True,
+        )
     )
 
 
-def parse_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv6Interface:
+def parse_ipv6_network(text: str | Octets, /, pos: int = 0, endpos: int = WHOLE) -> IPv6Interface:
     """
     Reads an IPv6 network as RFC 4291 section 2.3 writes it, host bits kept, as
     ``parse_ipv4_network`` reads one.
 
     Raises:
         NetworkSyntaxError: if the text is none.
-        TypeError: if the text is not a ``str`` or a position is no ``int``.
+        TypeError: if the text is not a ``str`` or octets, or a position is no ``int``.
     """
     return _interface6(
-        read(text, pos, endpos, lambda s: scan_network(s, IPV6_WIDTH), NetworkSyntaxError)
+        read(
+            text,
+            pos,
+            endpos,
+            lambda s: scan_network(s, IPV6_WIDTH),
+            NetworkSyntaxError,
+            octets=True,
+        )
     )
 
 
-def try_parse_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv4Interface | None:
+def try_parse_ipv4_network(
+    text: str | Octets, /, pos: int = 0, endpos: int = WHOLE
+) -> IPv4Interface | None:
     """As ``parse_ipv4_network``, with None in place of a refusal."""
     try:
         return parse_ipv4_network(text, pos, endpos)
@@ -67,7 +84,9 @@ def try_parse_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> I
         return None
 
 
-def try_parse_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv6Interface | None:
+def try_parse_ipv6_network(
+    text: str | Octets, /, pos: int = 0, endpos: int = WHOLE
+) -> IPv6Interface | None:
     """As ``parse_ipv6_network``, with None in place of a refusal."""
     try:
         return parse_ipv6_network(text, pos, endpos)
@@ -75,12 +94,12 @@ def try_parse_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> I
         return None
 
 
-def is_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
+def is_ipv4_network(text: str | Octets, /, pos: int = 0, endpos: int = WHOLE) -> bool:
     """Whether ``parse_ipv4_network`` reads the text, or the part of it."""
     return try_parse_ipv4_network(text, pos, endpos) is not None
 
 
-def is_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
+def is_ipv6_network(text: str | Octets, /, pos: int = 0, endpos: int = WHOLE) -> bool:
     """Whether ``parse_ipv6_network`` reads the text, or the part of it."""
     return try_parse_ipv6_network(text, pos, endpos) is not None
 

@@ -1,5 +1,6 @@
 """The README is true: its examples run, and every name and figure it states is the library's."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -47,11 +48,32 @@ REMOVED = [
 ]
 
 
-def test_the_examples_run() -> None:
+class _Counted(ast.NodeTransformer):
+    """Turns each ``assert`` into a call that counts it, so that an assert never reached is seen."""
+
+    def __init__(self) -> None:
+        self.written = 0
+
+    def visit_Assert(self, node: ast.Assert) -> ast.AST:
+        self.written += 1
+        call = ast.Call(ast.Name("checked", ast.Load()), [node.test], [])
+        return ast.copy_location(ast.Expr(call), node)
+
+
+def test_the_examples_run_and_every_check_in_them_is_reached() -> None:
     blocks = re.findall(r"```python\n(.*?)```", README, re.DOTALL)
     assert len(blocks) == 4
     for block in blocks:
-        exec(compile(block, "README.md", "exec"), {})
+        tree = _Counted()
+        module = ast.fix_missing_locations(tree.visit(ast.parse(block)))
+        reached: list[bool] = []
+
+        def checked(held: object, reached: list[bool] = reached) -> None:
+            reached.append(bool(held))
+
+        exec(compile(module, "README.md", "exec"), {"checked": checked})
+        assert tree.written > 0
+        assert reached == [True] * tree.written
 
 
 def test_every_public_name_is_in_the_surface_table_and_no_other_is() -> None:
@@ -76,10 +98,12 @@ def test_every_removed_name_is_in_the_table_of_what_replaces_it() -> None:
 
 
 def test_the_conformance_figures_are_the_suites() -> None:
-    section = README[README.index("## Conformance") : README.index("## Unicode")]
+    # The prose as one line, which is wrapped.
+    section = " ".join(README[README.index("## Conformance") : README.index("## Unicode")].split())
     assert f"{suite.TOTAL:,} cases in {len(suite.FAMILIES)} files" in section
     assert f"answers {suite.TOTAL - sum(suite.SKIPPED.values()):,}" in section
     assert f"skips {sum(suite.SKIPPED.values()):,}" in section
+    assert f"the {suite.CAPABILITIES['octets']:,} cases of `octets`" in section
     assert f"the {len(suite.BELOW_ZERO)} cases of an option below 0" in section
 
 

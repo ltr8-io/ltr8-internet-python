@@ -93,6 +93,7 @@ from ._name import (
     idna_property,
     try_decode_punycode,
 )
+from ._octets import Octets
 from ._reference import Iri
 from ._template import UriTemplate
 
@@ -145,6 +146,7 @@ __all__ = [
     "NetworkParserError",
     "NetworkReason",
     "NetworkSyntaxError",
+    "Octets",
     "PunycodeError",
     "PunycodeLimit",
     "PunycodeLimitError",

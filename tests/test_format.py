@@ -577,6 +577,20 @@ QUIET_TEXTS = [
 ]
 
 
+# Octets that are no UTF-8 in each way, and the UTF-8 of each text above that has one.
+QUIET_OCTETS = [
+    b"\xff",
+    b"a\xe2\x82",
+    b"\xed\xa0\x80.b",
+    b"\xc0\xaf@b",
+    b"1.2.3.\x80",
+    b"[::1\xf4\x90\x80\x80]",
+    b"a" * 9000 + b"\xbf",
+    b"http://h/\xf0\x9f\x98",
+    *(text.encode() for text in QUIET_TEXTS if "\ud800" not in text),
+]
+
+
 def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> None:
     made = [
         recorded(kind, **options)
@@ -603,6 +617,14 @@ def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> 
                 fmt.is_valid(text)
                 fmt.is_writable_str(text)
                 fmt.try_read(text, 1, 3)
+            if isinstance(fmt, UriTemplateFormat):
+                continue
+            for octets in QUIET_OCTETS:
+                for given in (octets, bytearray(octets), memoryview(octets)):
+                    fmt.try_read(given)
+                    fmt.try_read_str(given)
+                    fmt.is_valid(given)
+                    fmt.try_read(given, 1, 5)
     assert raised == []
     for _, reading, writing in made:
         assert reading.calls == writing.calls == []

@@ -6,6 +6,7 @@ Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
+| `_octets.py` | A text given as octets: the view of them, their range, and the text they read as, each maximal subpart of a sequence that is no UTF-8 one lone surrogate, with the octet index of a code point of it |
 | `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
 | `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options |
@@ -26,9 +27,9 @@ Every module but `__init__.py` is private:
 (`tests/test_library.py::test_where_ipaddress_takes_what_the_standard_refuses`). A network that
 holds host bits is an `IPv4Interface` or `IPv6Interface`, since no `IPv4Network` holds
 `10.0.0.1/8`; a network format, which asks for none, answers a `IPv4Network` or `IPv6Network`. A
-host name, a reference, a mailbox, a template and a host with a port are the library's own. The
-text is a `str`, and no read takes `bytes`. The port judges a character against ASCII's, and never
-by `\d`, `str.isdigit`, `int` or `$`.
+host name, a reference, a mailbox, a template and a host with a port are the library's own. A
+read takes a `str` or its UTF-8 as octets, but a template's, which takes a `str` alone. The port
+judges a character against ASCII's, and never by `\d`, `str.isdigit`, `int` or `$`.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -43,7 +44,7 @@ the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets` alone, and 1,541 cases are skipped;
+  port lacks. This port lacks none, and no case is skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -164,9 +165,10 @@ a package that names a direct reference.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 8,662 at the pin, of which 7,121 are run and
-  1,541 skipped, all of `octets`. The count of each file is asserted
-  (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
+- **Every case of the suite is asked, and passes**: 8,662 at the pin, all run, the 1,541 of
+  `octets` among them, and each text a format reads as octets is asked as its UTF-8 too. The count
+  of each file is asserted (`test_conformance_suite.py::test_answers_every_case` and
+  `::test_asks_every_case_there_is`). Each
   is asked of the format of its options, by each read, the read that answers None, the one that
   answers whether, a range of a larger text, the read of the text as given, a value function and a
   refusal of the caller's, and of each write. A case is never changed to fit the port. The 15
@@ -236,8 +238,13 @@ broken.
   (`::test_a_write_answers_the_text_it_reads_back_and_writes_no_text_it_refuses`). A value function
   that answers None is a `TypeError`
   (`::test_a_value_function_that_answers_none_is_a_type_error`).
-- **A `str` subclass is read by `str`'s own methods, and octets are no text**
-  (`::test_a_str_subclass_is_read_by_its_own_text`, `::test_octets_are_no_text`).
+- **A `str` subclass is read by `str`'s own methods, and octets are read in place, each maximal
+  subpart one code point** (`::test_a_str_subclass_is_read_by_its_own_text`,
+  `::test_octets_are_read_in_place_and_their_index_counts_octets`,
+  `::test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does`,
+  `::test_a_bytearray_read_is_released_and_may_be_resized`).
+- **A length refusal carries the count beside the bound**, of the text read or written
+  (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
 - **No module holds a mutable value that callers share, and the imports are the standard library's
   and the family's** (`::test_no_module_holds_a_mutable_value_that_callers_share`,
   `::test_the_only_imports_are_the_standard_library_and_the_family`).

@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, ClassVar
 
-from ltr8.unicode_units import code_point_length
+from ltr8.unicode_units import (
+    code_point_length,
+    is_longer_than_code_points,
+    is_shorter_than_code_points,
+)
 
 from ._errors import (
     Constraint,
@@ -21,6 +25,7 @@ from ._errors import (
     message_of,
     unwritable_of,
 )
+from ._octets import Decoded, Octets, byte_view, is_octets, octet_span
 from ._text import WHOLE, is_longer_than, is_shorter_than, part, span
 
 END = WHOLE
@@ -120,6 +125,8 @@ class Format:
     _write_refusal: Any
     # The refusals the library makes, which a format's constructor gives where none is given.
     _library: ClassVar[tuple[Any, Any]]
+    # Whether a read takes octets as well as a ``str``.
+    _reads_octets: ClassVar[bool] = True
 
     def _lengths(self) -> tuple[int, int] | None:
         """The least and the most code points of a text, or None where no length is judged."""
@@ -130,12 +137,25 @@ class Format:
         An index of a fault is into ``piece``."""
         raise NotImplementedError
 
-    def _judge(self, text: str, pos: int, endpos: int) -> tuple[Found, int, int, str | None]:
+    def _judge(
+        self, text: str | Octets, pos: int, endpos: int
+    ) -> tuple[Found, int, int, str | None]:
         """
         What the range of ``text`` is, or its fault; the range; and the range as a plain ``str``,
         where it is read. A length is judged before any character of the range is read, a least
         before a most, and copies none of it.
         """
+        if not isinstance(text, str):
+            if not self._reads_octets or not is_octets(text):
+                wanted = (
+                    "a str, bytes, a bytearray or a memoryview" if self._reads_octets else "a str"
+                )
+                raise TypeError(f"the text must be {wanted}, not {type(text).__name__}")
+            view = byte_view(text)
+            try:
+                return self._judge_octets(view, pos, endpos)
+            finally:
+                view.release()
         start, end = span(text, pos, endpos)
         bounds = self._lengths()
         if bounds is not None:
@@ -152,7 +172,33 @@ class Format:
             return moved_handed(found, start), start, end, None
         return found, start, end, None if is_fault(found) else piece
 
-    def _read(self, text: str, pos: int, endpos: int) -> Found:
+    def _judge_octets(
+        self, view: memoryview, pos: int, endpos: int
+    ) -> tuple[Found, int, int, str | None]:
+        """As ``_judge``, of octets: their range, and each index of a fault, count octets."""
+        start, end = octet_span(view, pos, endpos)
+        bounds = self._lengths()
+        if bounds is not None:
+            least, most = bounds
+            if is_shorter_than_code_points(view, least, start, end):
+                return LengthFault("MIN_LENGTH", least), start, end, None
+            if is_longer_than_code_points(view, most, start, end):
+                return LengthFault("MAX_LENGTH", most), start, end, None
+        decoded = Decoded(view, start, end)
+        piece = decoded.text
+        found = self._scan(piece)
+        if isinstance(found, Fail):
+            if found.index is not None:
+                found = Fail(found.reason, decoded.octet_index(found.index), found.cause)
+            return found, start, end, None
+        if isinstance(found, ConstraintFault) and found.handed:
+            first, *rest = found.handed
+            if first is not None:
+                found = ConstraintFault(found.constraint, (decoded.octet_index(first), *rest))
+            return found, start, end, None
+        return found, start, end, None if is_fault(found) else piece
+
+    def _read(self, text: str | Octets, pos: int, endpos: int) -> Found:
         """What the range is, or the exception the read refusal answers, raised here, outside any
         ``except`` block, so that no ``__context__`` holds the text."""
         found, start, end, _ = self._judge(text, pos, endpos)
@@ -160,21 +206,21 @@ class Format:
             raise self._refused(text, start, end, found)
         return found
 
-    def _try(self, text: str, pos: int, endpos: int) -> Found:
+    def _try(self, text: str | Octets, pos: int, endpos: int) -> Found:
         """What the range is, or None, with no exception made and no refusal called."""
         found = self._judge(text, pos, endpos)[0]
         return None if is_fault(found) else found
 
-    def _read_str(self, text: str, pos: int, endpos: int) -> str:
+    def _read_str(self, text: str | Octets, pos: int, endpos: int) -> str:
         found, start, end, piece = self._judge(text, pos, endpos)
         if piece is None:
             raise self._refused(text, start, end, found)
         return piece
 
-    def _try_read_str(self, text: str, pos: int, endpos: int) -> str | None:
+    def _try_read_str(self, text: str | Octets, pos: int, endpos: int) -> str | None:
         return self._judge(text, pos, endpos)[3]
 
-    def _is_valid(self, text: str, pos: int, endpos: int) -> bool:
+    def _is_valid(self, text: str | Octets, pos: int, endpos: int) -> bool:
         return not is_fault(self._judge(text, pos, endpos)[0])
 
     def _refused(self, text: Any, start: int, end: int, fault: Any) -> Exception:
@@ -183,7 +229,7 @@ class Format:
         if isinstance(fault, Fail):
             return refusal.syntax(text, start, end, self, fault.reason, fault.index)  # type: ignore[no-any-return]
         if isinstance(fault, LengthFault):
-            count = code_point_length(text, start, end)
+            count = _count(text, start, end)
             return refusal.length(text, start, end, self, fault.constraint, count, fault.bound)  # type: ignore[no-any-return]
         if isinstance(fault, BoundFault):
             return refusal.bound(  # type: ignore[no-any-return]
@@ -270,6 +316,17 @@ class Format:
         return partial(type(self), **self._given()), ()
 
 
+def _count(text: str | Octets, start: int, end: int) -> int:
+    """The code points of the range, a maximal subpart of octets counting one."""
+    if isinstance(text, str | bytes | bytearray):
+        return code_point_length(text, start, end)
+    view = byte_view(text)
+    try:
+        return code_point_length(view, start, end)
+    finally:
+        view.release()
+
+
 def set_fields(fmt: object, **values: object) -> None:
     """Sets each field of a format once, as it is made."""
     for name, value in values.items():
@@ -336,10 +393,12 @@ class LibraryReadRefusal:
     def _error(self, reason: str, index: int | None) -> Exception:
         return self._syntax(message_of(self._syntax, reason, index), reason, index)
 
-    def _broken(self, constraint: Constraint, bound: int | None = None) -> Exception:
+    def _broken(
+        self, constraint: Constraint, bound: int | None = None, count: int | None = None
+    ) -> Exception:
         if self._constraint is None:
             raise AssertionError("a format with no constraint refused for one")
-        return constraint_of(self._constraint, constraint, bound)
+        return constraint_of(self._constraint, constraint, bound, count)
 
     def syntax(
         self, text: object, pos: int, endpos: int, fmt: object, reason: Any, index: Any, /
@@ -362,7 +421,7 @@ class LibraryReadRefusal:
         bound: int,
         /,
     ) -> Exception:
-        return self._broken(constraint, bound)
+        return self._broken(constraint, bound, count)
 
     def bound(
         self,
@@ -414,7 +473,7 @@ class LibraryWriteRefusal:
         return self._read._broken(constraint)
 
     def length(self, fmt: object, constraint: Any, count: int, bound: int, /) -> Exception:
-        return self._read._broken(constraint, bound)
+        return self._read._broken(constraint, bound, count)
 
     def bound(
         self, text: Any, fmt: object, constraint: Any, found: int, bound: int, /

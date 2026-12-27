@@ -249,21 +249,35 @@ class InternetConstraintError(InternetError):
 
 class _LengthBoundedConstraintError(InternetConstraintError):
     """
-    A constraint error of a format that holds a text to a length: it carries ``bound``.
+    A constraint error of a format that holds a text to a length: it carries ``bound`` and
+    ``count``.
 
     Attributes:
         bound: The figure the text's length was held to, in code points, an ``int``, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
             bound and nothing of the text.
+        count: The text's length, in code points, an ``int``, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the text read, or of the text a write would have written. A
+            maximal subpart of octets that are no UTF-8 counts one. ``None`` for every other
+            constraint. It is a count and nothing of the text.
     """
 
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
         super().__init__(message, constraint)
-        # The bound is an argument too, so that the error pickles and copies as any exception does.
-        self.args = (message, constraint, bound)
+        # The figures are arguments too, so that the error pickles and copies as any exception
+        # does.
+        self.args = (message, constraint, bound, count)
         self.bound = bound
+        self.count = count
 
 
 class AddressConstraintError(InternetConstraintError, AddressParserError):
@@ -619,17 +633,18 @@ def message_of(kind: type, reason: str, index: int | None) -> str:
 
 
 def constraint_of[E: InternetConstraintError](
-    kind: type[E], name: Constraint, limit: int | None = None
+    kind: type[E], name: Constraint, limit: int | None = None, count: int | None = None
 ) -> E:
     """
     The refusal of a text or a value by an option or a rule, raised where it is made. A length's
     message states the bound that was broken, the caller's own or the default, and a format that
-    holds a length carries it as ``bound``.
+    holds a length carries it as ``bound``, and the text's length as ``count``.
     """
     message = _CONSTRAINTS[name].format(limit)
     if issubclass(kind, _LengthBoundedConstraintError):
-        bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
-        return kind(message, name, bound)
+        if name in ("MIN_LENGTH", "MAX_LENGTH"):
+            return kind(message, name, limit, count)
+        return kind(message, name)
     return kind(message, name)
 
 

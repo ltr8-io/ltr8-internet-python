@@ -7,7 +7,7 @@ port; its patch is this port's own.
 
 The parsers become formats, each of which reads its type and writes it, as the Java port's `main`
 has them for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names. Every answer of
-a read of a `str` is the answer 1.0.0 gave.
+a read of a `str` is the answer 1.0.0 gave, but the count a length refusal now carries.
 
 What a caller of 1.0.0 loses:
 
@@ -54,6 +54,19 @@ What it gains:
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
   the format's (`'EUI_WIDTH'`), and a network's parts whose prefix length is past the family's width
   (`'PREFIX_LENGTH'`).
+- A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
+  `memoryview` of bytes, read in place, its index counting octets, in every format but
+  `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`
+  and `is_` forms. Each maximal subpart of a sequence that is no UTF-8 (the Unicode Standard,
+  section 3.9) is read as a character that no format admits, as a lone surrogate is, refused where
+  one would be, at its first octet, and counts one code point in a length. `read_str` of octets
+  answers the `str` they are. The type `Octets` names the three. The suite's 1,541 cases of
+  `octets` are now run, and none is skipped.
+- A length refusal carries the count of the text beside the bound, by the owner's rule for every
+  library: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
+  `count`, the code points of the text read, or of the text a write would have written, for
+  `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. It is the fourth of the
+  error's `args`, after the message, the constraint and the bound; 1.0.0's `args` were three.
 
 What it must change:
 
@@ -68,6 +81,11 @@ What it must change:
 - A write of an EUI of another width, a `ValueError` of `eui48_text`, is an `InternetTextError` of
   `EUI_WIDTH`, and a write of an address with a zone identifier, a `ValueError` of `address_text`,
   is one of `SCOPED_ADDRESS`. Both are `ValueError`s still.
+- A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
+  is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
+  a write.
+- A constraint error of a reference, a mailbox or a template has four `args` in place of three:
+  code that unpacks them takes the count as well.
 
 `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text` and
 `address_text` are kept, since no format's call equals them: they read and write a network's host
