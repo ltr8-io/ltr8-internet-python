@@ -60,8 +60,10 @@ What it gains:
   and `is_` forms. Each maximal subpart of a sequence that is no UTF-8 (the Unicode Standard,
   section 3.9) is read as a character that no format admits, as a lone surrogate is, refused where
   one would be, at its first octet, and counts one code point in a length. `read_str` of octets
-  answers the `str` they are. The type `Octets` names the three. The suite's 1,541 cases of
-  `octets` are now run, and none is skipped.
+  answers the `str` they are. The type `Octets` names the three. A read of octets is linear in
+  them: the range is decoded once, and a refusal's index is found among the octets only where a
+  read refuses, never by a quiet read. The suite's 1,541 cases of `octets` are now run, and none is
+  skipped.
 - A length refusal carries the count of the text beside the bound, by the owner's rule for every
   library: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   `count`, the code points of the text read, or of the text a write would have written, for
