@@ -1658,6 +1658,22 @@ def test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000(
                 assert len(many) == len(_calls(ask, cut)), (octets[:12], ask)
 
 
+@pytest.mark.parametrize("fmt", BOUNDED)
+def test_octets_past_four_times_the_bound_are_refused_before_they_are_decoded(fmt: Any) -> None:
+    # A code point is four octets at most, so octets past four times the bound are past it. Their
+    # decoded text would hold 4 MB; the refusal counts the code points a piece at a time.
+    octets = b"\xff" * 1_000_000
+    for ask in (fmt.is_valid, fmt.try_read, fmt.read):
+        tracemalloc.start()
+        try:
+            with contextlib.suppress(ValueError):
+                ask(octets)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 128 * 1024, (ask, peak)
+
+
 # What every code point is, by the Unicode version of the host: the counts of each property, which
 # a change of the library's reading of RFC 5892 moves. The hub's tool reads all 1,114,112 the same
 # way on each of these.
