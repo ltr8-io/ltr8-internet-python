@@ -231,10 +231,10 @@ broken.
   hand (`::test_the_protocols_name_what_the_formats_hand_and_the_library_holds_them`).
 - **A quiet read and the checks call no refusal and make no exception**, caught or not, in any
   frame, `ltr8-unicode-units`' and `contextlib`'s among them, as `sys.monitoring` sees
-  (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`). A quiet read of
-  octets calls no library, and finds no index among the octets.
-  A search in `src/` that can stop early is a loop and no generator, which is closed by an
-  exception.
+  (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`), and nor do the
+  quiet reads of the network statics and of Punycode. A quiet read of octets calls no library,
+  and finds no index among the octets. A search in `src/` that can stop early is a loop and no
+  generator, which is closed by an exception.
 - **A write answers a text that the format reads back, and writes no text it refuses**
   (`::test_a_write_answers_the_text_it_reads_back_and_writes_no_text_it_refuses`). A value function
   that answers None is a `TypeError`
@@ -244,13 +244,24 @@ broken.
   `::test_octets_are_read_in_place_and_their_index_counts_octets`,
   `::test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does`,
   `::test_a_bytearray_read_is_released_and_may_be_resized`,
-  `::test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets`).
+  `::test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets`). No method of
+  a `str` subclass is asked by a read, a write or a check, and octets to write are read through
+  their buffer (`::test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check`,
+  `::test_octets_to_write_are_read_through_their_buffer_alone`).
 - **Octets are read in linear time**: the range is decoded once, and a read of 100,000 octets of
   the dearest kinds makes as many calls as one of 1,000, none of them into `ltr8-unicode-units`
   but a length's count (`::test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000`);
   `scripts/measure.py` times the same octets.
 - **A length refusal carries the count beside the bound**, of the text read or written
   (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
+- **A named option is judged as a plain `str`, and held as one**, so that a subclass's `__eq__` and
+  `__hash__` are never asked (`::test_a_named_option_is_judged_as_a_plain_str_and_held_as_one`).
+  A boolean option of `None` is unset, as in 1.0.0
+  (`::test_a_boolean_option_of_none_is_unset_as_in_1_0`).
+- **A value's `repr` is the read that makes it, and evaluates to it**, and a format whose
+  constructor refused has a `repr` that raises nothing
+  (`::test_values_and_formats_pickle_and_compare_by_what_they_hold`,
+  `::test_a_format_its_constructor_refused_has_a_repr_that_raises_nothing`).
 - **No module holds a mutable value that callers share, and the imports are the standard library's
   and the family's** (`::test_no_module_holds_a_mutable_value_that_callers_share`,
   `::test_the_only_imports_are_the_standard_library_and_the_family`).
