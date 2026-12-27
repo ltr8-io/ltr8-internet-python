@@ -54,7 +54,9 @@ class Mailbox(Frozen):
         return f"{self._local}@{self._domain}"
 
     def __repr__(self) -> str:
-        return f"Mailbox({str(self)!a})"
+        # The read that makes it, as 1.0.0's ``Mailbox.parse(…)`` was: it evaluates to an equal
+        # mailbox where the format of no option reads it, as 1.0.0's did.
+        return f"MailboxFormat.STANDARD.read({str(self)!a})"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not Mailbox:

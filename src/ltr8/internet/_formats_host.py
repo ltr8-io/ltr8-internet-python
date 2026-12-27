@@ -64,12 +64,13 @@ class HostNameFormat(Format):
 
     Args:
         allow_idn: Whether a name that holds an A-label or a U-label is admitted, as it is where
-            the option is not given. ``False`` refuses one, after the name is read.
+            the option is None or not given. ``False`` refuses one, after the name is read.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
         write_refusal: What a refused write raises: ``DEFAULT_WRITE_REFUSAL`` where it is None.
 
     Raises:
-        TypeError: if ``allow_idn`` is no ``bool``, or a refusal lacks a method it must have.
+        TypeError: if ``allow_idn`` is neither a ``bool`` nor None, or a refusal lacks a method
+            it must have.
     """
 
     class ReadRefusal(Protocol):
@@ -141,11 +142,11 @@ class HostNameFormat(Format):
     def __init__(
         self,
         *,
-        allow_idn: bool = True,
+        allow_idn: bool | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        idn = flag("allow_idn", allow_idn)
+        idn = flag("allow_idn", allow_idn, True)
         reading, writing = refusals(
             HostNameFormat,
             read_refusal,
@@ -503,9 +504,9 @@ class HostPortFormat(Format):
 
     Args:
         allow_idn: Whether a host name with an A-label or a U-label is admitted, as it is where
-            the option is not given.
-        allow_no_port: Whether a text with no port is admitted, as it is where the option is not
-            given.
+            the option is None or not given.
+        allow_no_port: Whether a text with no port is admitted, as it is where the option is None
+            or not given.
         min_port: The least port admitted, 0 to 65535, or None.
         max_port: The greatest port admitted, 0 to 65535, or None.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
@@ -609,15 +610,15 @@ class HostPortFormat(Format):
     def __init__(
         self,
         *,
-        allow_idn: bool = True,
-        allow_no_port: bool = True,
+        allow_idn: bool | None = None,
+        allow_no_port: bool | None = None,
         min_port: int | None = None,
         max_port: int | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        idn = flag("allow_idn", allow_idn)
-        no_port = flag("allow_no_port", allow_no_port)
+        idn = flag("allow_idn", allow_idn, True)
+        no_port = flag("allow_no_port", allow_no_port, True)
         least = check_port("min_port", min_port)
         largest = check_port("max_port", max_port)
         if least is not None and largest is not None and least > largest:

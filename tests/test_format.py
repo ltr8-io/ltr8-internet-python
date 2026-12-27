@@ -625,6 +625,10 @@ def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> 
                     fmt.try_read_str(given)
                     fmt.is_valid(given)
                     fmt.try_read(given, 1, 5)
+        for text in [*QUIET_TEXTS, "10.0.0.1/8", "::1/129", "bcher-kva", "a" * 300, "99999999b"]:
+            library.try_parse_ipv4_network(text)
+            library.is_ipv6_network(text)
+            library.try_decode_punycode(text)
     assert raised == []
     for _, reading, writing in made:
         assert reading.calls == writing.calls == []

@@ -249,7 +249,9 @@ class UriTemplate(Frozen):
         return self._text
 
     def __repr__(self) -> str:
-        return f"UriTemplate({self._text!a})"
+        # The read that makes it, as 1.0.0's ``UriTemplate.parse(…)`` was: it evaluates to an
+        # equal template where the format of no option reads it, as 1.0.0's did.
+        return f"UriTemplateFormat.STANDARD.read({self._text!a})"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not UriTemplate:

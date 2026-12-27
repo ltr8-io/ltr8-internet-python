@@ -94,5 +94,35 @@ def read[T, E: InternetSyntaxError[Any]](
     return answer
 
 
+def scanned[T](
+    text: str | Octets,
+    pos: int,
+    endpos: int,
+    scan: Callable[[str], T | Fail],
+    *,
+    octets: bool = False,
+) -> T | None:
+    """
+    What ``scan`` reads of the range, or None where it refuses it: no exception is made, and no
+    index is found. Where ``octets`` is true the text may be octets.
+    """
+    if octets and is_octets(text):
+        view = byte_view(text)  # type: ignore[arg-type]
+        try:
+            start, end = octet_span(view, pos, endpos)
+            answer = scan(Decoded(view, start, end).text)
+        finally:
+            view.release()
+    else:
+        if octets and not isinstance(text, str):
+            raise TypeError(
+                "the text must be a str, bytes, a bytearray or a memoryview, "
+                f"not {type(text).__name__}"
+            )
+        start, end = span(text, pos, endpos)  # type: ignore[arg-type]
+        answer = scan(part(text, start, end))  # type: ignore[arg-type]
+    return None if isinstance(answer, Fail) else answer
+
+
 # What ``pos`` and ``endpos`` are where none is given.
 WHOLE = sys.maxsize
