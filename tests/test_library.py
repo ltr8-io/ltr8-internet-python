@@ -1653,6 +1653,9 @@ def test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000(
             assert len(many) < 200, (octets[:12], len(many))
             if ask is quiet or not bounded:
                 assert not [call for call in many if "unicode_units" in call]
+            if ask is quiet:
+                # A quiet read finds no index among the octets: only a refusal asks where it is.
+                assert not [call for call in many if call.endswith(":octet_index")]
             if not bounded:
                 # The same octets cut to a hundredth, at a whole sequence, take the same calls.
                 assert len(many) == len(_calls(ask, cut)), (octets[:12], ask)
