@@ -200,6 +200,8 @@ removed, and each type is read and written by its format. Each removed name has 
 | `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
 | `parser.violation(value)` | `fmt.is_writable(value)`, and `fmt.write(value)`, which raises the refusal |
 | `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
+| `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
+| `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
 `try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
@@ -226,8 +228,9 @@ a format refuses them; and `address_text`.
 - **Octets are read as their UTF-8, in place, and an index counts octets.** Each maximal subpart
   of a sequence that is no UTF-8 (the Unicode Standard, section 3.9) reads as one character that no
   format admits, as a lone surrogate is, and is refused where one would be, at its first octet. A
-  length counts each such subpart as one code point. `read_str` of octets answers the `str` they
-  are. A `memoryview` of one-octet items of another format, or of more dimensions, is read as its
+  length counts each such subpart as one code point. The range is decoded once, after its size
+  is judged against a bound where the format has one, and the octet index of a refusal is found
+  only where a read refuses. `read_str` of octets answers the `str` they are. A `memoryview` of one-octet items of another format, or of more dimensions, is read as its
   octets; one of wider items, or not one run, is a `TypeError`.
 - **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
   `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values: a format's write refuses them as
@@ -338,6 +341,8 @@ ASCII is judged by the Unicode data of the host, and no limit of this library bo
 | `idna_character_violation` | one label of 80,000 characters of rule A.7 | 0.7 microseconds | under 1 times the text |
 | Host name, of octets | labels of non-ASCII letters, `u.u.u`, as UTF-8 | 1.7 microseconds | 3 times the text |
 | Reference, of octets | octets that are no UTF-8, each a maximal subpart | 0.01 microseconds | 2.5 times the text |
+| Host name, EUI, host and port, of octets | their own U+FFFD beside subparts, 100,000 octets | under 0.01 microseconds | 4 times the text |
+| Network, of octets | subparts to a fault at the end, whose index is found among the octets | 0.05 microseconds | 4 times the text |
 | Address, network, EUI, Punycode | a long text | under 0.1 microseconds | under 1 times the text |
 
 A template keeps each distinct name as a `str` of its own, so its memory is by the count of names:

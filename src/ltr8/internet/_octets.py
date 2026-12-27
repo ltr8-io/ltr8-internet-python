@@ -2,15 +2,13 @@
 A text given as octets: its UTF-8, read in place, each maximal subpart of an ill-formed sequence
 (the Unicode Standard, section 3.9) read as one lone surrogate, which no format admits, so that it
 is refused where a lone surrogate would be, for the same reason, at its first octet. An index of a
-refusal counts octets. Nothing here raises for octets that are no UTF-8: a quiet read makes no
-exception.
+refusal counts octets, and is found by a refusal alone. Nothing here raises for octets that are no
+UTF-8, and nothing calls a library: a quiet read makes no exception.
 """
 
 import re
 from operator import index
 from typing import TypeAlias
-
-from ltr8.unicode_units import utf8_refusal
 
 Octets: TypeAlias = bytes | bytearray | memoryview
 
@@ -51,68 +49,64 @@ def octet_span(view: memoryview, pos: int, endpos: int) -> tuple[int, int]:
 
 
 # The UTF-8 of U+FFFD, which the host's decoder writes for each maximal subpart too.
-_REPLACEMENT = re.compile(b"\xef\xbf\xbd")
+_OWN = b"\xef\xbf\xbd"
+_OWN_SEARCH = re.compile(re.escape(_OWN))
+
+# The maximal subparts of more than one octet, as the decoder's ``surrogateescape`` writes them, a
+# lone surrogate an octet: a lead octet and the octets that Table 3-7 lets follow it, short of a
+# whole sequence. A lead octet begins a subpart wherever it is one, so each is found alone.
+_THREE = re.compile(
+    "\udcf0[\udc90-\udcbf][\udc80-\udcbf]|[\udcf1-\udcf3][\udc80-\udcbf]{2}"
+    "|\udcf4[\udc80-\udc8f][\udc80-\udcbf]"
+)
+_TWO = re.compile(
+    "\udce0[\udca0-\udcbf]|\udced[\udc80-\udc9f]|[\udce1-\udcec\udcee\udcef][\udc80-\udcbf]"
+    "|\udcf0[\udc90-\udcbf]|[\udcf1-\udcf3][\udc80-\udcbf]|\udcf4[\udc80-\udc8f]"
+)
 
 
-class Decoded:
+# The noncharacters U+FDD0 to U+FDEF, each of three octets as U+FFFD is: one that the octets do not
+# hold stands for their own U+FFFD while they are decoded.
+_STANDS_IN = tuple(chr(code) for code in range(0xFDD0, 0xFDF0))
+
+
+def decoded(view: memoryview, start: int, end: int) -> str:
     """
-    The text that a range of octets reads as, and where a code point of it begins among the
-    octets. Only a refusal asks where, so it is found only then, while the octets are held.
+    The text that the range of octets reads as, decoded once, each maximal subpart a ``SUBPART``.
+    The host's decoder writes one U+FFFD for each maximal subpart, as Unicode section 3.9
+    recommends, so where the octets hold no U+FFFD of their own each U+FFFD is a subpart. Where
+    they hold one, each is first written as a noncharacter that they do not hold: both are whole
+    sequences, and ``EF`` continues none, so no subpart begins or ends otherwise. Where they hold
+    every one of the 32, they are cut at each U+FFFD of their own, and each piece is decoded alone.
     """
-
-    __slots__ = ("_end", "_start", "_view", "text")
-
-    text: str
-    _view: memoryview
-    _start: int
-    _end: int
-
-    def __init__(self, view: memoryview, start: int, end: int) -> None:
-        self._view, self._start, self._end = view, start, end
-        # The host's decoder writes one U+FFFD for each maximal subpart, as Unicode section 3.9
-        # recommends. Where the octets hold no U+FFFD of their own, each is a subpart.
-        text = str(view[start:end], "utf-8", "replace")
-        if "\ufffd" not in text:
-            self.text = text
-        elif _REPLACEMENT.search(view, start, end) is None:
-            self.text = str.replace(text, "\ufffd", SUBPART)
-        else:
-            self.text = self._each_subpart()
-
-    def _each_subpart(self) -> str:
-        view, at, end = self._view, self._start, self._end
-        pieces: list[str] = []
-        while True:
-            refusal = utf8_refusal(view, at, end)
-            if refusal is None:
-                pieces.append(str(view[at:end], "utf-8"))
-                return "".join(pieces)
-            # Judged as UTF-8 already: the host's decoder, which agrees with Table 3-7, raises
-            # nothing.
-            pieces.append(str(view[at : refusal.index], "utf-8"))
-            pieces.append(SUBPART)
-            at = refusal.index + refusal.length
-
-    def octet_index(self, at: int) -> int:
-        """The index among the octets of the code point at ``at`` of the text, or of its end."""
-        view, octet, end = self._view, self._start, self._end
-        count = 0
-        while True:
-            refusal = utf8_refusal(view, octet, end)
-            stop = end if refusal is None else refusal.index
-            run = self.text[count : count + _code_points(view, octet, stop)]
-            if at <= count + len(run) or refusal is None:
-                return octet + len(str.encode(run[: at - count], "utf-8"))
-            count += len(run)
-            if at == count:
-                return refusal.index
-            count += 1
-            octet = refusal.index + refusal.length
+    if _OWN_SEARCH.search(view, start, end) is None:
+        return str.replace(str(view[start:end], "utf-8", "replace"), "\ufffd", SUBPART)
+    raw = view[start:end].tobytes()
+    for stand_in in _STANDS_IN:
+        written = str.encode(stand_in)
+        if written not in raw:
+            text = str(raw.replace(_OWN, written), "utf-8", "replace")
+            return str.replace(str.replace(text, "\ufffd", SUBPART), stand_in, "\ufffd")
+    return "\ufffd".join(
+        [
+            str.replace(str(piece, "utf-8", "replace"), "\ufffd", SUBPART)
+            for piece in raw.split(_OWN)
+        ]
+    )
 
 
-def _code_points(view: memoryview, start: int, end: int) -> int:
-    """How many code points the octets of the range, which are UTF-8, are."""
-    return len(str(view[start:end], "utf-8"))
+def octet_index(view: memoryview, start: int, end: int, at: int) -> int:
+    """
+    The index among the octets of the code point at ``at`` of the text that the range reads as, or
+    of its end. A refusal alone asks it. The octets that ``at`` code points can be, four each at
+    most, are decoded with each octet of a subpart a lone surrogate of its own. A subpart of two
+    octets or three is then one character of as many octets, so that each subpart is one code
+    point, as it is in the text, and the octets of the text before ``at`` are counted in place.
+    """
+    escaped = str(view[start : min(end, start + 4 * at)], "utf-8", "surrogateescape")
+    marked = _TWO.sub("\u0080", _THREE.sub("\u0800", escaped))
+    head = str.__getitem__(marked, slice(0, at))
+    return start + len(str.encode(head, "utf-8", "surrogateescape"))
 
 
 def range_text(text: object, pos: int, endpos: int) -> str | None:
@@ -122,6 +116,6 @@ def range_text(text: object, pos: int, endpos: int) -> str | None:
     view = byte_view(text)  # type: ignore[arg-type]
     try:
         start, end = octet_span(view, pos, endpos)
-        return Decoded(view, start, end).text
+        return decoded(view, start, end)
     finally:
         view.release()

@@ -9,11 +9,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, ClassVar
 
-from ltr8.unicode_units import (
-    code_point_length,
-    is_longer_than_code_points,
-    is_shorter_than_code_points,
-)
+from ltr8.unicode_units import code_point_length
 
 from ._errors import (
     Constraint,
@@ -25,7 +21,7 @@ from ._errors import (
     message_of,
     unwritable_of,
 )
-from ._octets import Decoded, Octets, byte_view, is_octets, octet_span
+from ._octets import Octets, byte_view, decoded, is_octets, octet_index, octet_span
 from ._text import WHOLE, is_longer_than, is_shorter_than, part, span
 
 END = WHOLE
@@ -177,27 +173,28 @@ class Format:
     def _judge_octets(
         self, view: memoryview, pos: int, endpos: int
     ) -> tuple[Found, int, int, str | None]:
-        """As ``_judge``, of octets: their range, and each index of a fault, count octets."""
+        """
+        As ``_judge``, of octets, whose range counts octets. The range is decoded once, and only
+        once its size is within four times the most: a code point is one octet to four, and a
+        maximal subpart one to three, so the size alone settles a range of fewer octets than the
+        least or of more than four times the most. An index of a fault is left in code points of
+        the range, and only a refusal finds where it is among the octets.
+        """
         start, end = octet_span(view, pos, endpos)
         bounds = self._lengths()
         if bounds is not None:
             least, most = bounds
-            if is_shorter_than_code_points(view, least, start, end):
+            if end - start < least:
                 return LengthFault("MIN_LENGTH", least), start, end, None
-            if is_longer_than_code_points(view, most, start, end):
+            if end - start > 4 * most:
                 return LengthFault("MAX_LENGTH", most), start, end, None
-        decoded = Decoded(view, start, end)
-        piece = decoded.text
+        piece = decoded(view, start, end)
+        if bounds is not None:
+            if len(piece) < least:
+                return LengthFault("MIN_LENGTH", least), start, end, None
+            if len(piece) > most:
+                return LengthFault("MAX_LENGTH", most), start, end, None
         found = self._scan(piece)
-        if isinstance(found, Fail):
-            if found.index is not None:
-                found = Fail(found.reason, decoded.octet_index(found.index), found.cause)
-            return found, start, end, None
-        if isinstance(found, ConstraintFault) and found.handed:
-            first, *rest = found.handed
-            if first is not None:
-                found = ConstraintFault(found.constraint, (decoded.octet_index(first), *rest))
-            return found, start, end, None
         return found, start, end, None if is_fault(found) else piece
 
     def _read(self, text: str | Octets, pos: int, endpos: int) -> Found:
@@ -228,6 +225,8 @@ class Format:
     def _refused(self, text: Any, start: int, end: int, fault: Any) -> Exception:
         """What the read refusal answers for the fault of the range of ``text``."""
         refusal = self._read_refusal
+        if not isinstance(text, str):
+            fault = _in_octets(text, start, end, fault)
         if isinstance(fault, Fail):
             return refusal.syntax(text, start, end, self, fault.reason, fault.index)  # type: ignore[no-any-return]
         if isinstance(fault, LengthFault):
@@ -328,6 +327,29 @@ class Format:
 
     def __reduce__(self) -> tuple[Any, ...]:
         return partial(type(self), **self._given()), ()
+
+
+def _in_octets(octets: Octets, start: int, end: int, fault: Any) -> Any:
+    """
+    The fault of a range of octets with its index, in code points of the range, moved to the
+    octets: the range is decoded again, since only a refusal asks where.
+    """
+    if isinstance(fault, Fail):
+        at = fault.index
+    elif isinstance(fault, ConstraintFault) and fault.handed:
+        at = fault.handed[0]
+    else:
+        return fault
+    if at is None:
+        return fault
+    view = byte_view(octets)
+    try:
+        moved_to = octet_index(view, start, end, at)
+    finally:
+        view.release()
+    if isinstance(fault, Fail):
+        return Fail(fault.reason, moved_to, fault.cause)
+    return ConstraintFault(fault.constraint, (moved_to, *fault.handed[1:]))
 
 
 def _count(text: str | Octets, start: int, end: int) -> int:

@@ -55,7 +55,7 @@ from ltr8.internet import (
     parse_ipv6_network,
     try_parse_ipv6_network,
 )
-from ltr8.internet._octets import SUBPART, Decoded
+from ltr8.internet._octets import SUBPART, decoded, octet_index
 
 IPV4 = Ipv4AddressFormat.STANDARD
 IPV6 = Ipv6AddressFormat.STANDARD
@@ -902,6 +902,54 @@ def test_octets_are_read_in_place_and_their_index_counts_octets() -> None:
         IPV4.read(memoryview(b"1x.x2x.x3x.x4")[::2])
 
 
+class Handed(Exception):
+    """What a refusal of the caller's raises: all it was handed after the text."""
+
+
+class Handing:
+    """A refusal of the caller's of a reference, which answers what it was handed."""
+
+    def syntax(self, *handed: object) -> Exception:
+        return Handed("syntax", *handed[1:])
+
+    def length(self, *handed: object) -> Exception:
+        return Handed("length", *handed[1:])
+
+    def constraint(self, *handed: object) -> Exception:
+        return Handed("constraint", *handed[1:])
+
+
+def test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets() -> None:
+    # A position past the end is the end, of octets as of a str.
+    for given in ("ab", b"ab", bytearray(b"ab"), memoryview(b"ab")):
+        with pytest.raises(library.HostSyntaxError) as raised:
+            NAME.read(given, 10)
+        assert (raised.value.reason, raised.value.index) == ("EMPTY", 2)
+        assert NAME.read(given, 1, 10) == NAME.read("b")
+    # The index past a reference's scheme, which its constraint is handed, counts octets of octets
+    # and code points of a str, each from the start of the whole text.
+    fmt = IriFormat(schemes=["http"], read_refusal=Handing())
+    text = "\u00e9\u00e9s:/x"
+    with pytest.raises(Handed) as handed:
+        fmt.read(text, 2)
+    assert handed.value.args[1:] == (2, 6, fmt, "SCHEMES", 3)
+    with pytest.raises(Handed) as handed:
+        fmt.read(text.encode(), 4)
+    assert handed.value.args[1:] == (4, 8, fmt, "SCHEMES", 5)
+    with pytest.raises(Handed) as handed:
+        fmt.read(b"\xff\xef\xbf\xbd" + text.encode(), 8)
+    assert handed.value.args[1:] == (8, 12, fmt, "SCHEMES", 9)
+    # A syntax refusal after two subparts of two octets is at the octet where a lone surrogate
+    # of the same place would be refused, counted in octets.
+    with pytest.raises(Handed) as by_text:
+        fmt.read("a\ud800\ud800:/x")
+    with pytest.raises(Handed) as by_octets:
+        fmt.read(b"a\xe2\x82\xf0\x90:/x")
+    assert by_text.value.args[0] == by_octets.value.args[0] == "syntax"
+    assert by_text.value.args[-2] == by_octets.value.args[-2]
+    assert by_octets.value.args[-1] == {0: 0, 1: 1, 2: 3, 3: 5}[by_text.value.args[-1]]
+
+
 def test_a_bytearray_read_is_released_and_may_be_resized() -> None:
     held = bytearray(b"1.2.3.x")
     for read in (IPV4.try_read, IPV4.is_valid, IPV4.read):
@@ -1516,6 +1564,72 @@ def test_a_read_holds_at_most_a_few_times_its_text_in_memory() -> None:
     assert ModuleType is not None
 
 
+# The octets that cost a read of octets most: the octets' own U+FFFD beside ill-formed sequences,
+# which a decoder that does not tell the two apart must read one at a time, and runs of each kind
+# of subpart, whose octet indexes a refusal finds.
+HARD_OCTETS = [
+    b"\xef\xbf\xbd" + b"\xff" * (100_000 - 3),
+    (b"\xef\xbf\xbd\xff" * 25_000),
+    b"\xed\xa0\x80" * 33_333 + b"\xff",
+    (b"\xe1\x80" + b"\xef\xbf\xbd") * 20_000,
+    b"1.2.3.4/" + b"\xf0\x90\x80" * 33_330 + b"\xff" * 2,
+    b"[" + b"\xff\xef\xbf\xbd" * 24_999 + b"\xff" * 3,
+]
+# The formats of no bound on the length, and of one, whose refusal counts the code points.
+UNBOUNDED: list[Any] = [EUI48, EUI64, IPV4, IPV6, NETWORK4, Ipv6NetworkFormat.STANDARD]
+UNBOUNDED += [NAME, HOST, HOST_PORT, MAILBOX]
+BOUNDED: list[Any] = [URI, IRI, MailboxFormat(allow_dot_atom_domain=True, max_length=8192)]
+BOUNDED += [IriFormat(max_length=65536)]
+# Each read of octets, the quiet read beside it, and whether it is bounded.
+OCTET_READS: list[tuple[Callable[[bytes], object], Callable[[bytes], object], bool]] = [
+    *((fmt.read, fmt.is_valid, False) for fmt in UNBOUNDED),
+    *((fmt.read, fmt.try_read, True) for fmt in BOUNDED),
+    (parse_ipv4_network, library.is_ipv4_network, False),
+    (parse_ipv6_network, library.try_parse_ipv6_network, False),
+]
+
+
+def _calls(read: Callable[[bytes], object], octets: bytes) -> list[str]:
+    """The functions, of Python and of the host, that a read of the octets calls, in order."""
+    called: list[str] = []
+
+    def profile(frame: Any, event: str, arg: Any) -> None:
+        if event == "call":
+            called.append(f"{frame.f_code.co_filename}:{frame.f_code.co_name}")
+        elif event == "c_call":
+            called.append(getattr(arg, "__qualname__", repr(arg)))
+
+    sys.setprofile(profile)
+    try:
+        with contextlib.suppress(ValueError):
+            read(octets)
+    finally:
+        sys.setprofile(None)
+    return called
+
+
+@pytest.mark.parametrize(("read", "quiet", "bounded"), OCTET_READS)
+def test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000(
+    read: Callable[[bytes], object], quiet: Callable[[bytes], object], bounded: bool
+) -> None:
+    # A read that decodes a subpart at a time, or walks from the start for each index, calls a
+    # function for each subpart, and takes a second here; the read decodes the range once, and
+    # finds an index once. ``scripts/measure.py`` times the same octets, since no test reads a
+    # clock. A refusal of a length counts the code points by ltr8-unicode-units, a piece of 16,384
+    # octets at a time; no other read, and no quiet read, calls it.
+    for octets in HARD_OCTETS:
+        assert len(octets) == 100_000
+        cut = octets[: 1000 - len(octets[:1000]) % 12]
+        for ask in (read, quiet):
+            many = _calls(ask, octets)
+            assert len(many) < 200, (octets[:12], len(many))
+            if ask is quiet or not bounded:
+                assert not [call for call in many if "unicode_units" in call]
+            if not bounded:
+                # The same octets cut to a hundredth, at a whole sequence, take the same calls.
+                assert len(many) == len(_calls(ask, cut)), (octets[:12], ask)
+
+
 # What every code point is, by the Unicode version of the host: the counts of each property, which
 # a change of the library's reading of RFC 5892 moves. The hub's tool reads all 1,114,112 the same
 # way on each of these.
@@ -1661,33 +1775,76 @@ def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
     assert IPV4.is_valid("1.2.3.4", 9, 3) is False
 
 
+def _each_subpart(octets: bytes) -> tuple[str, list[int]]:
+    """
+    The reference: the text that octets read as and where each code point begins, found by the
+    judgement of UTF-8 of ltr8-unicode-units, one sequence at a time.
+    """
+    pieces: list[str] = []
+    starts: list[int] = []
+    at = 0
+    while at < len(octets):
+        starts.append(at)
+        refusal = utf8_refusal(octets, at)
+        if refusal is not None and refusal.index == at:
+            pieces.append(SUBPART)
+            at += refusal.length
+            continue
+        stop = len(octets) if refusal is None else refusal.index
+        character = octets[at:stop].decode("utf-8")[0]
+        pieces.append(character)
+        at += len(character.encode())
+    starts.append(len(octets))
+    return "".join(pieces), starts
+
+
 def test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does() -> None:
     pieces = [b"a", b"\xc3\xa9", b"\xe2\x82\xac", b"\xf0\x9f\x98\x80", b"\xef\xbf\xbd"]
-    broken = [b"\x80", b"\xbf", b"\xc0\xaf", b"\xe2\x82", b"\xed\xa0\x80", b"\xf4\x90", b"\xff"]
+    broken = [
+        b"\x80",
+        b"\xbf",
+        b"\xc0\xaf",
+        b"\xc2",
+        b"\xe0\x80",
+        b"\xe0\xa0",
+        b"\xe2\x82",
+        b"\xed\xa0\x80",
+        b"\xed\x9f",
+        b"\xef\xbf",
+        b"\xf0\x90\x80",
+        b"\xf0\x80",
+        b"\xf3\x80",
+        b"\xf4\x8f\xbf",
+        b"\xf4\x90",
+        b"\xf5",
+        b"\xff",
+    ]
     rng = random.Random(3629)
-    for _ in range(3000):
-        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 9)))
+    for _ in range(5000):
+        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 12)))
+        text, starts = _each_subpart(octets)
         view = memoryview(octets)
-        decoded = Decoded(view, 0, len(octets))
-        # The host's decoder, read with each U+FFFD it writes for a subpart told from one of the
-        # octets' own: the slow path, by the library's own judgement of UTF-8, is the reference.
-        assert decoded.text == decoded._each_subpart()
-        # Each code point's octet index, found from the reference's own walk.
-        starts: list[int] = []
-        at = 0
-        while at < len(octets):
-            refusal = utf8_refusal(octets, at)
-            if refusal is not None and refusal.index == at:
-                starts.append(at)
-                at += refusal.length
-                continue
-            starts.append(at)
-            at += len(chr(ord(octets[at:].decode("utf-8", "replace")[0])).encode())
-        starts.append(len(octets))
-        assert len(starts) == len(decoded.text) + 1
-        assert [decoded.octet_index(i) for i in range(len(starts))] == starts
-        assert decoded.text.count(SUBPART) == sum(
-            1
-            for i in range(len(starts) - 1)
-            if utf8_refusal(octets, starts[i], starts[i + 1]) is not None
-        )
+        assert decoded(view, 0, len(octets)) == text
+        assert [octet_index(view, 0, len(octets), i) for i in range(len(starts))] == starts
+        # A range of larger octets reads as the range alone, its index counted from their start.
+        wide = memoryview(b"\xf0\x9f\x98\x80\xff" + octets + b"\xe2\x82")
+        assert decoded(wide, 5, 5 + len(octets)) == text
+        assert octet_index(wide, 5, 5 + len(octets), len(text)) == 5 + len(octets)
+    # Octets that hold every noncharacter that might stand in for their own U+FFFD, and that hold
+    # every one but one.
+    stands_in = "".join(map(chr, range(0xFDD0, 0xFDF0))).encode()
+    for _ in range(200):
+        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 12)))
+        for crowded in (stands_in + octets, stands_in.replace("\ufdd7".encode(), b"") + octets):
+            assert decoded(memoryview(crowded), 0, len(crowded)) == _each_subpart(crowded)[0]
+    # Every sequence of up to three octets of the octets that tell sequences apart.
+    alphabet = [0x00, 0x41, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBD, 0xBF, 0xC0, 0xC2, 0xDF]
+    alphabet += [0xE0, 0xE1, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xFF]
+    for first in alphabet:
+        for second in alphabet:
+            for third in alphabet:
+                octets = bytes([first, second, third, 0x80, 0xBF])
+                text, starts = _each_subpart(octets)
+                view = memoryview(octets)
+                assert decoded(view, 0, 5) == text
+                assert [octet_index(view, 0, 5, i) for i in range(len(starts))] == starts

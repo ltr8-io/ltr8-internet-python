@@ -15,7 +15,7 @@ from typing import Any
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
 from ._errors import Fail, InternetSyntaxError, message_of
-from ._octets import Decoded, Octets, byte_view, is_octets, octet_span
+from ._octets import Octets, byte_view, decoded, is_octets, octet_index, octet_span
 
 
 def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
@@ -74,10 +74,10 @@ def read[T, E: InternetSyntaxError[Any]](
         view = byte_view(text)  # type: ignore[arg-type]
         try:
             start, end = octet_span(view, pos, endpos)
-            decoded = Decoded(view, start, end)
-            answer = scan(decoded.text)
+            piece = decoded(view, start, end)
+            answer = scan(piece)
             if isinstance(answer, Fail):
-                at = None if answer.index is None else decoded.octet_index(answer.index)
+                at = None if answer.index is None else octet_index(view, start, end, answer.index)
         finally:
             view.release()
         if isinstance(answer, Fail):
@@ -110,7 +110,7 @@ def scanned[T](
         view = byte_view(text)  # type: ignore[arg-type]
         try:
             start, end = octet_span(view, pos, endpos)
-            answer = scan(Decoded(view, start, end).text)
+            answer = scan(decoded(view, start, end))
         finally:
             view.release()
     else:

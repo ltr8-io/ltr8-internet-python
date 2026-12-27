@@ -65,8 +65,8 @@ What it gains:
 - A length refusal carries the count of the text beside the bound, by the owner's rule for every
   library: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   `count`, the code points of the text read, or of the text a write would have written, for
-  `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. It is the fourth of the
-  error's `args`, after the message, the constraint and the bound; 1.0.0's `args` were three.
+  `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. Its `args` are below,
+  under what a caller must change.
 
 What it must change:
 
@@ -82,8 +82,11 @@ What it must change:
 - A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
   is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
   a write.
-- A constraint error of a reference, a mailbox or a template has four `args` in place of three:
-  code that unpacks them takes the count as well.
+- Breaking: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
+  four `args`, `(message, constraint, bound, count)`, in place of 1.0.0's three, `(message,
+  constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
+  four, or reads `error.constraint`, `error.bound` and `error.count`. The other constraint errors'
+  `args` are 1.0.0's two.
 - The `repr` of a value that 1.0.0 showed as its `parse` names the format's read in its place:
   `HostNameFormat.STANDARD.read('a.b')` for `HostName.parse('a.b')`, and the same of a `Mailbox`,
   a `UriTemplate` and the host of a `HostPort`. It evaluates to an equal value wherever 1.0.0's

@@ -6,7 +6,7 @@ Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
-| `_octets.py` | A text given as octets: the view of them, their range, and the text they read as, each maximal subpart of a sequence that is no UTF-8 one lone surrogate, with the octet index of a code point of it |
+| `_octets.py` | A text given as octets: the view of them, their range, and the text they read as, decoded once, each maximal subpart of a sequence that is no UTF-8 one lone surrogate; and the octet index of a code point of it, which a refusal alone asks |
 | `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
 | `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options |
@@ -229,9 +229,10 @@ broken.
   (`test_format.py::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why`,
   `::test_a_write_refusal_is_handed_text_and_never_the_value`). Each protocol names what the formats
   hand (`::test_the_protocols_name_what_the_formats_hand_and_the_library_holds_them`).
-- **A quiet read and the checks call no refusal and make no exception**, caught or not, as
-  `sys.monitoring` sees
-  (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`).
+- **A quiet read and the checks call no refusal and make no exception**, caught or not, in any
+  frame, `ltr8-unicode-units`' and `contextlib`'s among them, as `sys.monitoring` sees
+  (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`). A quiet read of
+  octets calls no library, and finds no index among the octets.
   A search in `src/` that can stop early is a loop and no generator, which is closed by an
   exception.
 - **A write answers a text that the format reads back, and writes no text it refuses**
@@ -242,7 +243,12 @@ broken.
   subpart one code point** (`::test_a_str_subclass_is_read_by_its_own_text`,
   `::test_octets_are_read_in_place_and_their_index_counts_octets`,
   `::test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does`,
-  `::test_a_bytearray_read_is_released_and_may_be_resized`).
+  `::test_a_bytearray_read_is_released_and_may_be_resized`,
+  `::test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets`).
+- **Octets are read in linear time**: the range is decoded once, and a read of 100,000 octets of
+  the dearest kinds makes as many calls as one of 1,000, none of them into `ltr8-unicode-units`
+  but a length's count (`::test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000`);
+  `scripts/measure.py` times the same octets.
 - **A length refusal carries the count beside the bound**, of the text read or written
   (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
 - **No module holds a mutable value that callers share, and the imports are the standard library's
