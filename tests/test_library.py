@@ -7,6 +7,7 @@ import ipaddress
 import pickle
 import sys
 import tomllib
+import traceback
 import tracemalloc
 import typing
 import unicodedata
@@ -357,13 +358,26 @@ def test_values_and_formats_pickle_and_compare_by_what_they_hold() -> None:
         assert repr(again) == repr(value)
     for kind in FORMATS:
         assert pickle.loads(pickle.dumps(kind.DEFAULT_READ_REFUSAL)) is kind.DEFAULT_READ_REFUSAL
-        assert repr(kind.DEFAULT_WRITE_REFUSAL) == f"{kind.__name__}.DEFAULT_WRITE_REFUSAL"
+        # Each of the library's refusals is shown as the name it is reached by, and evaluates to it.
+        for name in ("DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL"):
+            assert repr(getattr(kind, name)) == f"{kind.__name__}.{name}"
+            assert eval(repr(getattr(kind, name)), vars(library)) is getattr(kind, name)
     assert NAME.read("B\u00dcCHER".lower() + ".example") == NAME.read("xn--bcher-kva.example")
     assert NAME.read("a") != "a"
     assert NAME.read("a.example") != MAILBOX.read("a@b.example")
-    assert repr(NAME.read("B\u00fccher.example")) == "HostName('b\\xfccher.example')"
-    assert repr(MAILBOX.read("a@b.example")) == "Mailbox('a@b.example')"
-    assert repr(TEMPLATE.read("{a}")) == "UriTemplate('{a}')"
+    # A value's repr is the read that makes it, as 1.0.0's was its parse, and evaluates to it.
+    shown = {
+        NAME.read("B\u00fccher.example"): "HostNameFormat.STANDARD.read('b\\xfccher.example')",
+        MAILBOX.read("a@b.example"): "MailboxFormat.STANDARD.read('a@b.example')",
+        TEMPLATE.read("{a}"): "UriTemplateFormat.STANDARD.read('{a}')",
+        HOST_PORT.read("a:1"): "HostPort(HostNameFormat.STANDARD.read('a'), 1)",
+        HOST_PORT.read("[::1]"): "HostPort(IPv6Address('::1'), None)",
+        IRI.read("s:/x"): "Iri('s:/x')",
+    }
+    for value, text in shown.items():
+        assert repr(value) == text
+        if not isinstance(value, Iri):
+            assert eval(text, vars(library) | vars(ipaddress)) == value
 
 
 def test_resolved_options_make_one_format() -> None:
@@ -418,7 +432,6 @@ _LOOSE: Any = library
         (lambda: _LOOSE.IriFormat(schemes=[1]), TypeError),
         (lambda: _LOOSE.IriFormat(allow_relative=1), TypeError),
         (lambda: _LOOSE.IriFormat(allow_relative="no"), TypeError),
-        (lambda: _LOOSE.IriFormat(allow_relative=None), TypeError),
         (lambda: _LOOSE.IriFormat(grammar="URI"), ValueError),
         (lambda: _LOOSE.IriFormat(grammar=None), TypeError),
         (lambda: _LOOSE.IriFormat(max_length=65537), ValueError),
@@ -432,11 +445,9 @@ _LOOSE: Any = library
         (lambda: _LOOSE.UriTemplateFormat(max_level=True), TypeError),
         (lambda: _LOOSE.MailboxFormat(max_length=5), ValueError),
         (lambda: _LOOSE.MailboxFormat(allow_dot_atom_domain=True, max_length=8193), ValueError),
-        (lambda: _LOOSE.MailboxFormat(allow_internationalized=None), TypeError),
         (lambda: _LOOSE.HostPortFormat(min_port=65536), ValueError),
         (lambda: _LOOSE.HostPortFormat(min_port=5, max_port=4), ValueError),
         (lambda: _LOOSE.HostPortFormat(min_port=2.0), TypeError),
-        (lambda: _LOOSE.HostPortFormat(allow_no_port=None), TypeError),
         (lambda: _LOOSE.HostNameFormat(allow_idn=0), TypeError),
         (lambda: _LOOSE.Ipv4AddressFormat(within="10.0.0.0/8"), TypeError),
         (lambda: _LOOSE.Ipv4AddressFormat(within=[b"10.0.0.0/8"]), TypeError),
@@ -454,6 +465,113 @@ _LOOSE: Any = library
 def test_options_that_make_no_format(make: Callable[[], object], error: type[Exception]) -> None:
     with pytest.raises(error):
         make()
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: _LOOSE.HostNameFormat(read_refusal=object()),
+        lambda: _LOOSE.IriFormat(max_length=-1),
+        lambda: _LOOSE.MailboxFormat(max_length=5),
+        lambda: _LOOSE.EuiFormat(width="eui32"),
+    ],
+)
+def test_a_format_its_constructor_refused_has_a_repr_that_raises_nothing(
+    make: Callable[[], object],
+) -> None:
+    with pytest.raises((TypeError, ValueError)) as raised:
+        make()
+    # The half-made format is left in the constructor's frame, where a traceback that shows its
+    # locals asks for its repr.
+    frames = [frame for frame, _ in traceback.walk_tb(raised.value.__traceback__)]
+    (made,) = [frame.f_locals["self"] for frame in frames if frame.f_code.co_name == "__init__"]
+    assert repr(made) == f"<{type(made).__name__}, not made>"
+    shown = "".join(
+        traceback.TracebackException.from_exception(raised.value, capture_locals=True).format()
+    )
+    assert "repr() failed" not in shown
+    assert f"self = <{type(made).__name__}, not made>" in shown
+
+
+class Uncallable:
+    """A refusal whose methods are attributes of the right names that no one can call."""
+
+    syntax = 1
+    length = "length"
+    constraint = None
+    bound = 2
+
+
+def test_a_refusal_whose_method_is_no_callable_makes_no_format() -> None:
+    with pytest.raises(TypeError, match="read_refusal has no method syntax"):
+        _LOOSE.IriFormat(read_refusal=Uncallable())
+    with pytest.raises(TypeError, match="write_refusal has no method syntax"):
+        _LOOSE.UriTemplateFormat(write_refusal=Uncallable())
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "unset"),
+    [
+        (HostNameFormat, "allow_idn", True),
+        (HostPortFormat, "allow_idn", True),
+        (HostPortFormat, "allow_no_port", True),
+        (MailboxFormat, "allow_dot_atom_domain", False),
+        (MailboxFormat, "allow_internationalized", False),
+        (IriFormat, "allow_relative", True),
+        (IriFormat, "allow_fragment", True),
+    ],
+)
+def test_a_boolean_option_of_none_is_unset_as_in_1_0(kind: Any, name: str, unset: bool) -> None:
+    fmt = kind(**{name: None})
+    assert fmt == kind() == kind(**{name: unset})
+    assert getattr(fmt, name) is unset
+    assert repr(fmt) == f"{kind.__name__}()"
+    assert kind(**{name: not unset}) != fmt
+    for wrong in (0, 1, "yes", 1.0):
+        with pytest.raises(TypeError, match=f"{name} must be a bool"):
+            kind(**{name: wrong})
+
+
+class Liar(str):
+    """A ``str`` that says it equals every other, and hashes as a name the format holds."""
+
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    def __ne__(self, other: object) -> bool:
+        return False
+
+    def __hash__(self) -> int:
+        return hash(self.claims)
+
+    claims = "eui48"
+
+
+class LiarIri(Liar):
+    claims = "iri"
+
+
+def test_a_named_option_is_judged_as_a_plain_str_and_held_as_one() -> None:
+    # A subclass whose ``__eq__`` and ``__hash__`` lie is judged by its own characters.
+    with pytest.raises(ValueError, match="width is neither"):
+        _LOOSE.EuiFormat(width=Liar("zzz"))
+    with pytest.raises(ValueError, match="grammar is neither"):
+        _LOOSE.IriFormat(grammar=LiarIri("zzz"))
+    # One whose characters name an option makes the format of it, and holds a plain str.
+    wide = _LOOSE.EuiFormat(width=Liar("eui64"))
+    assert type(wide.width) is str
+    assert wide.width == "eui64"
+    assert wide == EUI64
+    assert wide.read("00-00-00-00-00-00-00-01") == bytes(7) + b"\x01"
+    uri = _LOOSE.IriFormat(grammar=LiarIri("uri"))
+    assert type(uri.grammar) is str
+    assert uri == URI
+    assert repr(uri) == "IriFormat(grammar='uri')"
+    # The names of a set are held the same way.
+    schemes = IriFormat(schemes=[Liar("HTTP"), LiarIri("Ftp")]).schemes
+    assert schemes == ("ftp", "http")
+    assert schemes is not None
+    assert all(type(scheme) is str for scheme in schemes)
 
 
 def test_a_zone_identifier_is_refused_wherever_a_value_is_taken() -> None:
@@ -586,6 +704,134 @@ def test_a_str_subclass_is_read_by_its_own_text() -> None:
         IPV4.read(Lying("1.2.3.x"))
     assert raised.value.index == 6
     assert "lie" not in str(raised.value)
+
+
+# The methods of ``str`` and ``bytes`` that a subclass may override and a read might ask.
+ASKED = (
+    "__len__",
+    "__iter__",
+    "__getitem__",
+    "__contains__",
+    "__str__",
+    "__bytes__",
+    "__eq__",
+    "__ne__",
+    "__hash__",
+    "__add__",
+    "__mod__",
+    "__format__",
+    "count",
+    "decode",
+    "encode",
+    "endswith",
+    "find",
+    "hex",
+    "index",
+    "isascii",
+    "lower",
+    "casefold",
+    "partition",
+    "replace",
+    "rfind",
+    "split",
+    "startswith",
+    "strip",
+    "translate",
+    "upper",
+)
+
+
+def _asked(name: str) -> Callable[..., Any]:
+    def ask(self: object, *args: object, **kwargs: object) -> Any:
+        raise AssertionError(f"{type(self).__name__}.{name} was asked")
+
+    return ask
+
+
+class HostileStr(str):
+    """A ``str`` whose own methods each fail the test where a read, a write or a check asks."""
+
+    locals().update({name: _asked(name) for name in ASKED if hasattr(str, name)})
+
+
+class HostileBytes(bytes):
+    """The same of ``bytes``, read through its buffer alone."""
+
+    locals().update({name: _asked(name) for name in ASKED if hasattr(bytes, name)})
+
+
+# Each format, by its own reads, checks and writes of a text, with a text it reads and one it
+# refuses, and a range of each.
+HOSTILE_TEXTS: list[tuple[Any, tuple[str, ...]]] = [
+    (EUI48, ("00-11-22-33-44-55", "00-11-22-33-44-5x")),
+    (IPV4, ("1.2.3.4", "1.2.3.x")),
+    (IPV6, ("::1.2.3.4", "::g")),
+    (NETWORK4, ("10.0.0.0/8", "10.0.0.1/8")),
+    (Ipv6NetworkFormat(max_prefix=8), ("::/0", "::/9")),
+    (Ipv4AddressFormat(within=["10.0.0.0/8"]), ("10.1.1.1", "11.1.1.1")),
+    (NAME, ("B\u00fccher.example", "a..b")),
+    (HostNameFormat(allow_idn=False), ("a.example", "xn--bcher-kva.example")),
+    (HOST, ("[::1]", "[::1")),
+    (HOST_PORT, ("a:80", "a:99999")),
+    (HostPortFormat(min_port=100), ("a:100", "a:99")),
+    (MAILBOX, ("a@b.example", "a@")),
+    (MailboxFormat(allow_dot_atom_domain=True, max_length=6), ("a@b.c", "a@b.cde")),
+    (URI, ("http://h/p", "http://h/\u00e9")),
+    (IriFormat(schemes=["x"], max_length=8), ("x:/a", "y:/a")),
+    (TEMPLATE, ("{a}", "{a")),
+    (UriTemplateFormat(max_level=1), ("{a}", "{+a}")),
+]
+
+
+def _answer(ask: Callable[[str], object], text: str) -> object:
+    """What a read or a write answers, or the class and the ``args`` of its refusal."""
+    try:
+        return ask(text)
+    except (InternetError, InternetTextError) as refusal:
+        return type(refusal), refusal.args
+
+
+def test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check() -> None:
+    for fmt, texts in HOSTILE_TEXTS:
+        for text in texts:
+            given = HostileStr(text)
+            for ask in (fmt.try_read, fmt.try_read_str, fmt.is_valid):
+                assert ask(given) == ask(text)
+                assert ask(given, 1, 4) == ask(text, 1, 4)
+            assert fmt.is_writable_str(given) == fmt.is_writable_str(text)
+            for ask in (fmt.read, fmt.read_str, fmt.write_str):
+                assert _answer(ask, given) == _answer(ask, text)
+    statics: tuple[tuple[Callable[[str], object], str], ...] = (
+        (parse_ipv4_network, "10.0.0.1/8"),
+        (parse_ipv6_network, "::1/64"),
+        (library.decode_punycode, "bcher-kva"),
+        (library.encode_punycode, "b\u00fccher"),
+        (idna_property, "\u00fc"),
+        (idna_character_violation, "a\u200d"),
+        (idna_has_right_to_left, "\u05d0"),
+        (idna_bidi_violation, "\u05d0a"),
+    )
+    for static, text in statics:
+        assert static(HostileStr(text)) == static(text)
+    for quiet, text in (
+        (library.try_parse_ipv4_network, "10.0.0.1/x"),
+        (library.is_ipv6_network, "::1/64"),
+        (library.try_decode_punycode, "bcher-kva"),
+    ):
+        assert quiet(HostileStr(text)) == quiet(text)
+    # A network option given as text is read by its own characters too.
+    within = Ipv4AddressFormat(within=[HostileStr("10.0.0.0/8")])
+    assert within == Ipv4AddressFormat(within=["10.0.0.0/8"])
+
+
+def test_octets_to_write_are_read_through_their_buffer_alone() -> None:
+    for fmt, octets in ((EUI48, bytes(range(6))), (EUI64, bytes(range(8)))):
+        given = HostileBytes(octets)
+        assert fmt.write(given) == fmt.write(octets)
+        assert fmt.is_writable(given)
+        assert not fmt.is_writable(HostileBytes(octets + b"\x00"))
+        with pytest.raises(InternetTextError):
+            fmt.write(HostileBytes(octets[1:]))
 
 
 @pytest.mark.parametrize(

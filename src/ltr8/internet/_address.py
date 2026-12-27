@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from ._errors import Fail, NetworkSyntaxError
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
-from ._text import WHOLE, part, read
+from ._text import WHOLE, read, scanned
 
 PACKED_V4 = cast(Any, IPv4Address).packed.fget
 PACKED_V6 = cast(Any, IPv6Address).packed.fget
@@ -60,19 +60,15 @@ def parse_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv6I
 
 
 def try_parse_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv4Interface | None:
-    """As ``parse_ipv4_network``, with None in place of a refusal."""
-    try:
-        return parse_ipv4_network(text, pos, endpos)
-    except NetworkSyntaxError:
-        return None
+    """As ``parse_ipv4_network``, with None in place of a refusal, and no exception made."""
+    found = scanned(text, pos, endpos, lambda s: scan_network(s, IPV4_WIDTH))
+    return None if found is None else _interface4(found)
 
 
 def try_parse_ipv6_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> IPv6Interface | None:
-    """As ``parse_ipv6_network``, with None in place of a refusal."""
-    try:
-        return parse_ipv6_network(text, pos, endpos)
-    except NetworkSyntaxError:
-        return None
+    """As ``parse_ipv6_network``, with None in place of a refusal, and no exception made."""
+    found = scanned(text, pos, endpos, lambda s: scan_network(s, IPV6_WIDTH))
+    return None if found is None else _interface6(found)
 
 
 def is_ipv4_network(text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
@@ -209,7 +205,7 @@ def _resolve(
 
 def _net_of(name: str, item: object, width: int) -> Net:
     if isinstance(item, str):
-        read_network = scan_network(part(item, 0, len(item)), width)
+        read_network = scan_network(str.__str__(item), width)
         if isinstance(read_network, Fail):
             raise ValueError(f"{name} holds a text that is no network of the family")
         octets, length = read_network

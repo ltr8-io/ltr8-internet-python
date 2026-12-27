@@ -73,5 +73,12 @@ def read[T, E: InternetSyntaxError[Any]](
     return answer
 
 
+def scanned[T](text: str, pos: int, endpos: int, scan: Callable[[str], T | Fail]) -> T | None:
+    """What ``scan`` reads of the range, or None where it refuses it: no exception is made."""
+    start, end = span(text, pos, endpos)
+    answer = scan(part(text, start, end))
+    return None if isinstance(answer, Fail) else answer
+
+
 # What ``pos`` and ``endpos`` are where none is given.
 WHOLE = sys.maxsize

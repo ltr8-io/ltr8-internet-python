@@ -58,8 +58,6 @@ What it gains:
 What it must change:
 
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
-- A boolean option is a `bool`: `None`, which 1.0.0 read as unset, is a `TypeError`. The defaults
-  are 1.0.0's.
 - `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option
   broken; `write(value)` raises the refusal that names it. A network format's `write` and
   `is_writable` of an `IPv4Interface` or `IPv6Interface`, which `violation` judged, answering
@@ -68,11 +66,16 @@ What it must change:
 - A write of an EUI of another width, a `ValueError` of `eui48_text`, is an `InternetTextError` of
   `EUI_WIDTH`, and a write of an address with a zone identifier, a `ValueError` of `address_text`,
   is one of `SCOPED_ADDRESS`. Both are `ValueError`s still.
+- The `repr` of a value that 1.0.0 showed as its `parse` names the format's read in its place:
+  `HostNameFormat.STANDARD.read('a.b')` for `HostName.parse('a.b')`, and the same of a `Mailbox`,
+  a `UriTemplate` and the host of a `HostPort`. It evaluates to an equal value wherever 1.0.0's
+  did, and code that matched the old text matches the new.
 
 `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text` and
 `address_text` are kept, since no format's call equals them: they read and write a network's host
 bits, which a format refuses. The values, the Punycode and `idna_` functions, the refusals and
-their reasons and constraints are unchanged.
+their reasons and constraints are unchanged, but for the `repr` above. A boolean option of `None`
+is unset, as in 1.0.0.
 
 ## 1.0.0 - 2026-12-17
 

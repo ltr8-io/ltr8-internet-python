@@ -101,8 +101,10 @@ def figure(name: str, given: object) -> int:
     return int.__index__(given)
 
 
-def flag(name: str, given: object) -> bool:
-    """An option that is a ``bool``, and nothing else."""
+def flag(name: str, given: object, default: bool) -> bool:
+    """An option that is a ``bool``, at ``default`` where it is unset, None, as 1.0.0 reads it."""
+    if given is None:
+        return default
     if not isinstance(given, bool):
         raise TypeError(f"{name} must be a bool, not {type(given).__name__}")
     return bool(given)
@@ -257,8 +259,20 @@ class Format:
         return hash((type(self), *self._key()))
 
     def __repr__(self) -> str:
+        if not self._is_made():
+            # A constructor that refused leaves the object half made in its frame, where a
+            # traceback that shows its locals asks for its repr.
+            return f"<{type(self).__name__}, not made>"
         options = ", ".join(f"{name}={value!r}" for name, value in self._given().items())
         return f"{type(self).__name__}({options})"
+
+    def _is_made(self) -> bool:
+        """Whether the constructor set every field, as it does or raises before it sets one."""
+        return all(
+            hasattr(self, name)
+            for kind in type(self).__mro__
+            for name in vars(kind).get("__slots__", ())
+        )
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError(f"a {type(self).__name__} does not change")

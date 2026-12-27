@@ -73,8 +73,10 @@ class MailboxFormat(Format):
     two formats are equal where their options, once resolved, and their refusals are.
 
     Args:
-        allow_dot_atom_domain: Whether the domain is any ``dot-atom-text``.
-        allow_internationalized: Whether a character beyond ASCII is admitted.
+        allow_dot_atom_domain: Whether the domain is any ``dot-atom-text``; not where the option
+            is None or not given.
+        allow_internationalized: Whether a character beyond ASCII is admitted; not where the
+            option is None or not given.
         min_length: The fewest code points of the text, or None.
         max_length: The most code points of the text, or None.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
@@ -161,15 +163,15 @@ class MailboxFormat(Format):
     def __init__(
         self,
         *,
-        allow_dot_atom_domain: bool = False,
-        allow_internationalized: bool = False,
+        allow_dot_atom_domain: bool | None = None,
+        allow_internationalized: bool | None = None,
         min_length: int | None = None,
         max_length: int | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        dot = flag("allow_dot_atom_domain", allow_dot_atom_domain)
-        international = flag("allow_internationalized", allow_internationalized)
+        dot = flag("allow_dot_atom_domain", allow_dot_atom_domain, False)
+        international = flag("allow_internationalized", allow_internationalized, False)
         given = (whole("min_length", min_length), whole("max_length", max_length))
         if not dot and given != (None, None):
             raise ValueError("min_length and max_length are options of allow_dot_atom_domain")
@@ -375,9 +377,9 @@ class IriFormat(Format):
         max_length: The most code points of the text, or None.
         schemes: The schemes admitted, a list of ``str`` but not one ``str``, or None.
         allow_relative: Whether a reference with no scheme is admitted, as it is where the option
-            is not given.
+            is None or not given.
         allow_fragment: Whether a reference with a fragment is admitted, as it is where the
-            option is not given.
+            option is None or not given.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
         write_refusal: What a refused write raises: ``DEFAULT_WRITE_REFUSAL`` where it is None.
 
@@ -504,19 +506,22 @@ class IriFormat(Format):
         min_length: int | None = None,
         max_length: int | None = None,
         schemes: Iterable[str] | None = None,
-        allow_relative: bool = True,
-        allow_fragment: bool = True,
+        allow_relative: bool | None = None,
+        allow_fragment: bool | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
         if not isinstance(grammar, str):
             raise TypeError(f"grammar must be a str, not {type(grammar).__name__}")
-        if grammar not in _GRAMMARS:
+        # A plain str, made before it is judged: a subclass's ``__eq__`` and ``__hash__`` may say
+        # what they like, and are never asked.
+        named = str.__str__(grammar)
+        if named not in _GRAMMARS:
             raise ValueError("grammar is neither 'iri' nor 'uri'")
         least, most = lengths(min_length, max_length, REFERENCE_DEFAULT, REFERENCE_UPPER, floor=0)
         held = schemes_option(schemes)
-        relative = flag("allow_relative", allow_relative)
-        fragment = flag("allow_fragment", allow_fragment)
+        relative = flag("allow_relative", allow_relative, True)
+        fragment = flag("allow_fragment", allow_fragment, True)
         reading, writing = refusals(
             IriFormat,
             read_refusal,
@@ -526,7 +531,7 @@ class IriFormat(Format):
         )
         set_fields(
             self,
-            _grammar=str.__str__(grammar),
+            _grammar=named,
             _least=least,
             _most=most,
             _schemes=held,

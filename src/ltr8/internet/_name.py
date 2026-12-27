@@ -9,7 +9,6 @@ from typing import Any, final
 from ._address import address_text
 from ._errors import (
     Fail,
-    PunycodeError,
     PunycodeSyntaxError,
     punycode_limit,
 )
@@ -22,7 +21,7 @@ from ._idna import (
 )
 from ._punycode import LONGEST, decode, encode
 from ._scan_name import Name, scan_host_name
-from ._text import WHOLE, is_longer_than, read, span
+from ._text import WHOLE, is_longer_than, read, scanned, span
 
 
 @final
@@ -69,7 +68,9 @@ class HostName(Frozen):
         return self._unicode
 
     def __repr__(self) -> str:
-        return f"HostName({self._unicode!a})"
+        # The read that makes it, as 1.0.0's ``HostName.parse(…)`` was: it evaluates to an equal
+        # name, in the namespace of ``ltr8.internet``.
+        return f"HostNameFormat.STANDARD.read({self._unicode!a})"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not HostName:
@@ -123,11 +124,11 @@ def decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str:
 
 
 def try_decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str | None:
-    """As ``decode_punycode``, with None in place of a refusal."""
-    try:
-        return decode_punycode(text, pos, endpos)
-    except PunycodeError:
+    """As ``decode_punycode``, with None in place of a refusal, and no exception made."""
+    start, end = span(text, pos, endpos)
+    if is_longer_than(text, start, end, LONGEST):
         return None
+    return scanned(text, pos, endpos, decode)
 
 
 def encode_punycode(text: str, /) -> str:

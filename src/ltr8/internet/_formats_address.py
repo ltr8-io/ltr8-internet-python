@@ -157,15 +157,18 @@ class EuiFormat(Format):
     ) -> None:
         if not isinstance(width, str):
             raise TypeError(f"width must be a str, not {type(width).__name__}")
-        if width not in _OCTETS:
+        # A plain str, made before it is judged: a subclass's ``__eq__`` and ``__hash__`` may say
+        # what they like, and are never asked.
+        named = str.__str__(width)
+        if named not in _OCTETS:
             raise ValueError("width is neither 'eui48' nor 'eui64'")
         reading, writing = refusals(
             EuiFormat, read_refusal, write_refusal, ("syntax",), ("syntax", "unwritable")
         )
         set_fields(
             self,
-            _width=str.__str__(width),
-            _count=_OCTETS[width],
+            _width=named,
+            _count=_OCTETS[named],
             _read_refusal=reading,
             _write_refusal=writing,
         )
@@ -241,8 +244,10 @@ class EuiFormat(Format):
     def _octets_of(self, octets: object) -> bytes | None:
         if not isinstance(octets, bytes | bytearray | memoryview):
             raise TypeError(f"the octets must be bytes, not {type(octets).__name__}")
-        held = memoryview(octets).tobytes()
-        return held if len(held) == self._count else None
+        # The octets are read through their buffer, one view of bytes counted by ``nbytes``, and
+        # never by a subclass's ``__len__``, ``__iter__``, ``__getitem__`` or ``hex``.
+        with memoryview(octets) as view:
+            return view.tobytes() if view.nbytes == self._count else None
 
     def _number_of(self, bits: object) -> bytes | None:
         number = figure("bits", bits)
