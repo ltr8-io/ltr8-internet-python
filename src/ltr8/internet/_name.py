@@ -138,22 +138,23 @@ def encode_punycode(text: str, /) -> str:
 
     Raises:
         TypeError: if the argument is no ``str``.
-        PunycodeLimitError: if the text is of more than 256 code points, or is of fewer and its
-            Punycode is of more than 256; ``index`` is ``None``.
-        InternetTextError: if the text is of 256 code points or fewer and holds a lone surrogate,
-            whose Punycode every read refuses for the code point it decodes to; ``reason`` is
-            ``'CODE_POINT'``. It is judged before any of the text is encoded.
+        InternetTextError: if the text is of more than 256 code points, or is of fewer and its
+            Punycode is of more than 256, which every read refuses as past its limit: ``reason``
+            is ``'TOO_LONG'``; and if the text is of 256 code points or fewer and holds a lone
+            surrogate, whose Punycode every read refuses for the code point it decodes to:
+            ``reason`` is ``'CODE_POINT'``. The surrogate is judged before any of the text is
+            encoded.
     """
     if not real(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     plain = str.__getitem__(text, slice(None))
     if len(plain) > LONGEST:
-        raise punycode_limit(None)
+        raise unwritable_of("TOO_LONG")
     if any(0xD800 <= ord(c) <= 0xDFFF for c in plain):
         raise unwritable_of("CODE_POINT")
     written = encode(plain)
     if written is None or len(written) > LONGEST:
-        raise punycode_limit(None)
+        raise unwritable_of("TOO_LONG")
     return written
 
 

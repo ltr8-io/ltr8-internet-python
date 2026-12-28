@@ -168,8 +168,8 @@ A `WriteRefusal` has the same methods, each handed the text written, then the fo
 `length(fmt, constraint, count, bound)` is handed no text. Its `unwritable(fmt, reason)`, of an
 `InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
 (`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
-network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` is no
-format's: `encode_punycode` raises it. The library's refusals
+network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` and
+`TOO_LONG` are no format's: `encode_punycode` raises them. The library's refusals
 raise a `...SyntaxError`, a `...ConstraintError` or an `InternetTextError`, and are named
 `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` of the format.
 
@@ -205,6 +205,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
 | `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
+| `encode_punycode` past 256 code points: a `PunycodeLimitError` of `TOO_LONG`, `index` `None` | an `InternetTextError` of `TOO_LONG`, `args` `('the Punycode of the text would be longer than 256 code points', 'TOO_LONG')`: code that catches `PunycodeError` of a write catches `InternetTextError` |
 | `network_text` of a network whose prefix length is outside 0 to the family's width, which only a value set past its constructor holds: written, as `10.0.0.0/33` | a `ValueError` |
 | `eui48_text`, `eui64_text` of a `memoryview` of wider items, written in the host's byte order, or of no one run | a `TypeError` from `write` and `is_writable`, as from a read: code writes `bytes` of the octets meant |
 
@@ -305,19 +306,20 @@ nothing of the text. A host name's 253 octets and a local part's 64 are syntax, 
 reason and no index, and carry no count.
 
 A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
-`TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
-text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of both.
-`encode_punycode` judges a text in the hub's order: more than 256 code points, then a lone
-surrogate, before any of it is encoded, then a Punycode of more than 256. A lone surrogate has
-Punycode, but every read refuses the code point it decodes to, so it is not written: an
-`InternetTextError` of `CODE_POINT`.
+`TOO_LONG` of a read: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, where the
+range starts. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of both. A write
+refuses a text it cannot write, as the hub's writer's reasons say, with an `InternetTextError`:
+`encode_punycode` judges a text in the hub's order, more than 256 code points, then a lone
+surrogate, before any of it is encoded, then a Punycode of more than 256. A text past the limit is
+`TOO_LONG`, and a lone surrogate, which has Punycode, but whose code point every read refuses,
+`CODE_POINT`.
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
 | URI reference, IRI reference | 8,192 code points | 65,536 | `IriFormat`: `max_length`, and `min_length` |
 | URI Template | 8,192 code points | 65,536 | `UriTemplateFormat`: `max_length`, and `min_length` |
 | Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 | `MailboxFormat`: `max_length`, and `min_length` |
-| Punycode | 256 code points | 256 | fixed: a `PunycodeLimitError` of `TOO_LONG` at the start of the range; written, `encode_punycode` raises it with no index |
+| Punycode | 256 code points | 256 | fixed: a `PunycodeLimitError` of `TOO_LONG` at the start of the range; written, `encode_punycode` raises an `InternetTextError` of `TOO_LONG` |
 | Host name | 253 octets as A-labels, 63 in a label | none | `NAME_TOO_LONG`, `LABEL_TOO_LONG` |
 | Mailbox local part | 64 octets of UTF-8 | none | `LOCAL_PART_TOO_LONG` |
 

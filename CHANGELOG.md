@@ -56,7 +56,8 @@ What it gains:
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
   the format's (`'EUI_WIDTH'`), and a network's parts whose prefix length is past the family's width
   (`'PREFIX_LENGTH'`); and what `encode_punycode` raises for a text that holds a lone surrogate
-  (`'CODE_POINT'`), whose Punycode every read refuses, the hub's writer's reason of that name.
+  (`'CODE_POINT'`), whose Punycode every read refuses, and for a text whose Punycode would pass 256
+  code points (`'TOO_LONG'`), the hub's writer's reasons of those names.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
   `memoryview` of bytes, read in place, its index counting octets, in every format but
   `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`
@@ -101,6 +102,14 @@ What it must change:
   unchanged. Code that unpacks one, `(message,) = error.args`, reads `error.args[0]`, and code
   that matches the `args` whole, or `type(error) is ValueError`, matches the new `args` or
   `error.reason == 'CODE_POINT'`, or catches `InternetTextError`.
+- Breaking: `encode_punycode` of a text past the limit, of more than 256 code points or whose
+  Punycode would be, raised a `PunycodeLimitError` of `TOO_LONG` in 1.0.0, whose `index` was
+  `None`, and raises an `InternetTextError` of `TOO_LONG`, of `args` `('the Punycode of the text
+  would be longer than 256 code points', 'TOO_LONG')`, as a write refuses a value it cannot write
+  and the hub's writer's reason asks. A read past the limit is a `PunycodeLimitError` still, and its
+  `index` is always an `int`. Code that catches `ValueError` is unchanged. Code that catches
+  `PunycodeError` or `PunycodeLimitError` of a write catches `InternetTextError`, and code that
+  reads `limit` reads `reason`.
 - Breaking: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   four `args`, `(message, constraint, bound, count)`, in place of 1.0.0's three, `(message,
   constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
@@ -143,7 +152,7 @@ What it must change:
 `address_text` are kept, since no format's call equals them: they read and write a network's host
 bits, which a format refuses. The values, the Punycode and `idna_` functions, the refusals and
 their reasons and constraints are unchanged, but for the `repr` above and `encode_punycode`'s
-refusal of a lone surrogate. A boolean option of `None`
+refusals of a lone surrogate and of a text past the limit. A boolean option of `None`
 is unset, as in 1.0.0.
 
 ## 1.0.0 - 2026-12-17

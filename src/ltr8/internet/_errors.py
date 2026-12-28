@@ -95,7 +95,7 @@ HostPortReason: TypeAlias = Literal[
 ]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
 InternetTextReason: TypeAlias = Literal[
-    "SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH", "CODE_POINT"
+    "SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH", "CODE_POINT", "TOO_LONG"
 ]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
@@ -162,9 +162,9 @@ class HostParserError(InternetError):
 
 class PunycodeError(InternetError):
     """
-    Raised by every read or write of Punycode that refuses: a ``PunycodeSyntaxError`` or a
+    Raised by every read of Punycode that refuses: a ``PunycodeSyntaxError`` or a
     ``PunycodeLimitError``, and no other. A later version may add a kind, so a caller keeps a
-    default arm.
+    default arm. A write of Punycode refuses with an ``InternetTextError``.
     """
 
 
@@ -363,22 +363,22 @@ class PunycodeSyntaxError(InternetSyntaxError[PunycodeReason], PunycodeError):
 
 class PunycodeLimitError(PunycodeError):
     """
-    Raised when a text read as Punycode, or a text or a Punycode written, is of more than 256 code
-    points, which no option moves: the text is to be read or written another way. The refusal holds
-    nothing of the text, and ``str(error)`` is safe to log.
+    Raised when a text read as Punycode is of more than 256 code points, which no option moves: the
+    text is to be read another way. The refusal holds nothing of the text, and ``str(error)`` is
+    safe to log. A write past the limit refuses with an ``InternetTextError`` of ``'TOO_LONG'``.
 
     Attributes:
         limit: ``'TOO_LONG'``.
         bound: The limit's figure, an ``int``: 256 code points.
         index: Where the text read is cut, as an index of code points into the text passed, and not
-            into the part that ``pos`` and ``endpos`` gave. It is ``None`` of a text written.
+            into the part that ``pos`` and ``endpos`` gave.
     """
 
     limit: PunycodeLimit
     bound: int
-    index: int | None
+    index: int
 
-    def __init__(self, message: str, limit: PunycodeLimit, bound: int, index: int | None) -> None:
+    def __init__(self, message: str, limit: PunycodeLimit, bound: int, index: int) -> None:
         super().__init__(message, limit, bound, index)
         self.limit = limit
         self.bound = bound
@@ -426,11 +426,13 @@ class InternetTextError(ValueError):
     Raised by a write of a value that no text of the form spells, by default: an IPv6 address with
     a zone identifier, an EUI of another width than the format's, or a prefix length outside 0 to
     the width of the family; and by ``encode_punycode`` of a text holding a lone surrogate, whose
-    Punycode every read refuses. It holds nothing of the value, and no index, and is no
-    ``InternetError``: the value was never read.
+    Punycode every read refuses, and of a text whose Punycode would be of more than 256 code points,
+    which every read refuses as past its limit. It holds nothing of the value, and no index, and is
+    no ``InternetError``: the value was never read.
 
     Attributes:
-        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'``, ``'PREFIX_LENGTH'`` or ``'CODE_POINT'``.
+        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'``, ``'PREFIX_LENGTH'``, ``'CODE_POINT'`` or
+            ``'TOO_LONG'``.
     """
 
     reason: InternetTextReason
@@ -654,8 +656,8 @@ def constraint_of[E: InternetConstraintError](
 PUNYCODE_LONGEST = 256
 
 
-def punycode_limit(index: int | None) -> PunycodeLimitError:
-    """The refusal of a Punycode past 256 code points, read or written, raised where it is made."""
+def punycode_limit(index: int) -> PunycodeLimitError:
+    """The refusal of a Punycode read past 256 code points, raised where it is made."""
     return PunycodeLimitError(_PUNYCODE_LIMIT, "TOO_LONG", PUNYCODE_LONGEST, index)
 
 
@@ -674,6 +676,7 @@ _TEXT: Mapping[str, str] = _table(
         "EUI_WIDTH": "the value is an EUI of another width than the format's",
         "PREFIX_LENGTH": "the prefix length is outside 0 to the width of the family's address",
         "CODE_POINT": "the text holds a lone surrogate",
+        "TOO_LONG": "the Punycode of the text would be longer than 256 code points",
     }
 )
 

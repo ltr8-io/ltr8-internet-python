@@ -601,6 +601,10 @@ UNWRITABLE: dict[str, tuple[Callable[[], object], str]] = {
         lambda: library.encode_punycode("a" + chr(0xD800)),
         "the text holds a lone surrogate",
     ),
+    "TOO_LONG": (
+        lambda: library.encode_punycode("a" * 257),
+        "the Punycode of the text would be longer than 256 code points",
+    ),
 }
 
 
