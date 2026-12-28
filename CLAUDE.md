@@ -203,7 +203,9 @@ broken.
   local part's 64 of UTF-8, which `ltr8-unicode-units` counts. Punycode's 256 is the library's own
   and counts code points
   (`::test_a_local_part_is_of_64_octets_whatever_its_characters_are`,
-  `::test_punycode_is_of_256_code_points_at_one_under_and_one_over`).
+  `::test_punycode_is_of_256_code_points_at_one_under_and_one_over`). A write of Punycode refuses
+  in the hub's order, and a lone surrogate as an `InternetTextError` of `CODE_POINT`
+  (`::test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_punycode`).
 - **A label past 63 characters is refused before any character of it is judged**, and a name past
   253 octets keeps no label
   (`::test_a_label_past_63_is_refused_before_any_character_of_it_is_judged`,

@@ -94,7 +94,9 @@ HostPortReason: TypeAlias = Literal[
     "PORT_RANGE",
 ]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
-InternetTextReason: TypeAlias = Literal["SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH"]
+InternetTextReason: TypeAlias = Literal[
+    "SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH", "CODE_POINT"
+]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "ZERO_HOST_BITS",
@@ -423,11 +425,12 @@ class InternetTextError(ValueError):
     """
     Raised by a write of a value that no text of the form spells, by default: an IPv6 address with
     a zone identifier, an EUI of another width than the format's, or a prefix length outside 0 to
-    the width of the family. It holds nothing of the value, and no index, and is no
+    the width of the family; and by ``encode_punycode`` of a text holding a lone surrogate, whose
+    Punycode every read refuses. It holds nothing of the value, and no index, and is no
     ``InternetError``: the value was never read.
 
     Attributes:
-        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'`` or ``'PREFIX_LENGTH'``.
+        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'``, ``'PREFIX_LENGTH'`` or ``'CODE_POINT'``.
     """
 
     reason: InternetTextReason
@@ -670,6 +673,7 @@ _TEXT: Mapping[str, str] = _table(
         "the form holds",
         "EUI_WIDTH": "the value is an EUI of another width than the format's",
         "PREFIX_LENGTH": "the prefix length is outside 0 to the width of the family's address",
+        "CODE_POINT": "the text holds a lone surrogate",
     }
 )
 

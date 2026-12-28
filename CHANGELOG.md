@@ -53,7 +53,8 @@ What it gains:
   `InternetTextReason`: what a write raises by default for a value that no text of the form
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
   the format's (`'EUI_WIDTH'`), and a network's parts whose prefix length is past the family's width
-  (`'PREFIX_LENGTH'`).
+  (`'PREFIX_LENGTH'`); and what `encode_punycode` raises for a text that holds a lone surrogate
+  (`'CODE_POINT'`), whose Punycode every read refuses, the hub's writer's reason of that name.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
   `memoryview` of bytes, read in place, its index counting octets, in every format but
   `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`
@@ -80,7 +81,9 @@ What it must change:
   `TypeError`: a format writes a network, and `network_text` an interface.
 - A write of an EUI of another width, a `ValueError` of `eui48_text`, is an `InternetTextError` of
   `EUI_WIDTH`, and a write of an address with a zone identifier, a `ValueError` of `address_text`,
-  is one of `SCOPED_ADDRESS`. Both are `ValueError`s still.
+  is one of `SCOPED_ADDRESS`. `encode_punycode` of a text of 256 code points or fewer that holds
+  a lone surrogate, a plain `ValueError` in 1.0.0, raises an `InternetTextError` of `CODE_POINT`,
+  in the same order, before any of the text is encoded. Each is a `ValueError` still.
 - A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
   is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
   a write.
@@ -97,7 +100,8 @@ What it must change:
 `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text` and
 `address_text` are kept, since no format's call equals them: they read and write a network's host
 bits, which a format refuses. The values, the Punycode and `idna_` functions, the refusals and
-their reasons and constraints are unchanged, but for the `repr` above. A boolean option of `None`
+their reasons and constraints are unchanged, but for the `repr` above and `encode_punycode`'s
+refusal of a lone surrogate. A boolean option of `None`
 is unset, as in 1.0.0.
 
 ## 1.0.0 - 2026-12-17

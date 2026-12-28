@@ -167,7 +167,8 @@ A `WriteRefusal` has the same methods, each handed the text written, then the fo
 `length(fmt, constraint, count, bound)` is handed no text. Its `unwritable(fmt, reason)`, of an
 `InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
 (`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
-network whose prefix length is past its family's width (`PREFIX_LENGTH`). The library's refusals
+network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` is no
+format's: `encode_punycode` raises it. The library's refusals
 raise a `...SyntaxError`, a `...ConstraintError` or an `InternetTextError`, and are named
 `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` of the format.
 
@@ -284,6 +285,10 @@ reason and no index, and carry no count.
 A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
 `TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
 text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of both.
+`encode_punycode` judges a text in the hub's order: more than 256 code points, then a lone
+surrogate, before any of it is encoded, then a Punycode of more than 256. A lone surrogate has
+Punycode, but every read refuses the code point it decodes to, so it is not written: an
+`InternetTextError` of `CODE_POINT`.
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
@@ -379,8 +384,12 @@ the tables of `ltr8-unicode-identifier` and by `unicodedata`:
 | 3.14 | 16.0 |
 | 3.15 | 17.0 |
 
-Two hosts of different versions part on a code point that is assigned between them. The library
-passes the suite on each of these, whose cases are the same from Unicode 6.0 to 15.1.
+The oldest version the library judges by is 15.0, of Python 3.12, the oldest it installs on. Two
+hosts of different versions part on a code point that is assigned between them, and on the few
+characters a version changed: U+1171E, which 16.0 made a spacing mark, and U+1B3A, U+1B3C and
+U+1B42, whose Bidi_Class 18.0 changed. The library passes the suite on each of these. The hub's
+suite states a floor of Unicode 6.3 and a ceiling of 15.1: every case answers alike in each version
+between them.
 
 ## Building
 

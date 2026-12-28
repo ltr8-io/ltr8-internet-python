@@ -11,6 +11,7 @@ from ._errors import (
     Fail,
     PunycodeSyntaxError,
     punycode_limit,
+    unwritable_of,
 )
 from ._frozen import Frozen, no_subclass
 from ._idna import (
@@ -139,7 +140,9 @@ def encode_punycode(text: str, /) -> str:
         TypeError: if the argument is no ``str``.
         PunycodeLimitError: if the text is of more than 256 code points, or is of fewer and its
             Punycode is of more than 256; ``index`` is ``None``.
-        ValueError: if the text holds a lone surrogate.
+        InternetTextError: if the text is of 256 code points or fewer and holds a lone surrogate,
+            whose Punycode every read refuses for the code point it decodes to; ``reason`` is
+            ``'CODE_POINT'``. It is judged before any of the text is encoded.
     """
     if not isinstance(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
@@ -147,7 +150,7 @@ def encode_punycode(text: str, /) -> str:
     if len(plain) > LONGEST:
         raise punycode_limit(None)
     if any(0xD800 <= ord(c) <= 0xDFFF for c in plain):
-        raise ValueError("the text holds a lone surrogate")
+        raise unwritable_of("CODE_POINT")
     written = encode(plain)
     if written is None or len(written) > LONGEST:
         raise punycode_limit(None)

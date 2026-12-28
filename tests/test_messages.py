@@ -599,6 +599,10 @@ UNWRITABLE: dict[str, tuple[Callable[[], object], str]] = {
         lambda: Ipv4NetworkFormat.STANDARD.write_value(0, 33),
         "the prefix length is outside 0 to the width of the family's address",
     ),
+    "CODE_POINT": (
+        lambda: library.encode_punycode("a" + chr(0xD800)),
+        "the text holds a lone surrogate",
+    ),
 }
 
 

@@ -1302,6 +1302,34 @@ def test_a_local_part_is_of_64_octets_whatever_its_characters_are(character: str
     assert ascii_over.value.reason == "LOCAL_PART_TOO_LONG"
 
 
+def test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_punycode() -> None:
+    # The hub's order: the code points of the text, then a lone surrogate, before any of the text
+    # is encoded, then the code points of its Punycode. punycode.value.17, .18, .14 to .16 and
+    # punycode.length.value.2 of the hub's suite.
+    lone = chr(0xD800)
+    with pytest.raises(library.PunycodeLimitError) as long_text:
+        library.encode_punycode("a" * 256 + lone)
+    assert (long_text.value.limit, long_text.value.bound, long_text.value.index) == (
+        "TOO_LONG",
+        256,
+        None,
+    )
+    han = "".join(chr(0x4E00 + 37 * n) for n in range(100))
+    for text in (han + lone, lone, "a" + chr(0xDFFF), "a" + lone + "b"):
+        with pytest.raises(library.InternetTextError) as surrogate:
+            library.encode_punycode(text)
+        assert surrogate.value.reason == "CODE_POINT"
+        assert surrogate.value.args == ("the text holds a lone surrogate", "CODE_POINT")
+        assert surrogate.value.__cause__ is None
+        assert surrogate.value.__context__ is None
+        assert not isinstance(surrogate.value, library.InternetError)
+    with pytest.raises(library.PunycodeLimitError):
+        library.encode_punycode(han)
+    with pytest.raises(library.PunycodeLimitError) as long_code:
+        library.encode_punycode("".join(chr(0x4E00 + 97 * n) for n in range(256)))
+    assert long_code.value.index is None
+
+
 @pytest.mark.parametrize("character", ["\u00e9", "\u0800", "\U00020000"])
 def test_punycode_is_of_256_code_points_at_one_under_and_one_over(character: str) -> None:
     for count in (255, 256):
@@ -1556,7 +1584,7 @@ def test_a_host_name_is_judged_by_its_labels() -> None:
     assert library.decode_punycode("bcher-kva") == "b\u00fccher"
     with pytest.raises(ValueError, match="longer than 256"):
         library.encode_punycode("".join(chr(0x4E00 + 97 * n) for n in range(250)))
-    with pytest.raises(ValueError, match="lone surrogate"):
+    with pytest.raises(library.InternetTextError, match="lone surrogate"):
         library.encode_punycode("\ud800")
     assert library.try_decode_punycode("a" * 300) is None
     assert isinstance(HOST.read("[::1]"), ipaddress.IPv6Address)
