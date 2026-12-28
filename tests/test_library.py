@@ -16,6 +16,7 @@ import typing
 import unicodedata
 from array import array
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -1268,53 +1269,260 @@ def test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context() -> No
         library.network_text(no_length)
 
 
-class _SlotRaises(Exception):
-    """What a caller's subclass raises, reading the one slot it is armed for."""
+# A caller's subclass of each of the host's six types, which records and refuses each thing the
+# library could ask of it once armed: an attribute, a special method, a property of the host's
+# own or a lookup of its instance dict. The library reads what the value holds from the host's
+# storage, and asks none of them.
+
+ASKED_OF_HOST = (
+    "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__", "__repr__", "__str__",
+    "__format__", "__int__", "__index__", "__bool__", "__reduce__", "__reduce_ex__",
+    "__contains__", "__iter__", "__getattr__",
+)  # fmt: skip
+_ASKS: list[str] = []
 
 
-def _raising_at(base: type, slot: str) -> Any:
-    # The host's reader of a slot reads it through the value's own ``__getattribute__``, so a
-    # caller's subclass runs there; armed only once made, as the host's constructor reads it too.
-    class Raising(base):  # type: ignore[misc]
+class _Asked(Exception):
+    """What a liar raises, once armed, at whatever the library asks of it."""
+
+
+def _recorded(name: str) -> Callable[..., Any]:
+    def ask(self: object, *args: object, **kwargs: object) -> Any:
+        if type(self).armed:  # type: ignore[attr-defined]
+            _ASKS.append(name)
+            raise _Asked(name)
+        return getattr(super(type(self), self), name)(*args, **kwargs)
+
+    return ask
+
+
+def _attribute_liar(base: type) -> Any:
+    """A subclass whose ``__getattribute__`` and special methods each record and refuse."""
+
+    class AttributeLiar(base):  # type: ignore[misc]
         armed = False
 
         def __getattribute__(self, name: str) -> Any:
-            if name == slot and type(self).armed:
-                raise _SlotRaises(slot)
+            if type(self).armed:
+                _ASKS.append(name)
+                raise _Asked(name)
             return super().__getattribute__(name)
 
-    return Raising
+        locals().update({name: _recorded(name) for name in ASKED_OF_HOST if hasattr(base, name)})
+
+    return AttributeLiar
 
 
-def test_what_a_caller_raises_reading_a_slot_is_left_as_it_is() -> None:
-    # The library catches the AttributeError of a slot unset alone: another exception that a
-    # caller's subclass raises there reaches the caller as it was raised, and is no TypeError.
-    asks: list[tuple[type, str, str, list[Callable[[Any], object]]]] = [
-        (ipaddress.IPv4Address, "_ip", "1.2.3.4", [
-            library.address_text, IPV4.write, IPV4.is_writable, HOST.write,
-            lambda address: HostPort(address, 80),
-        ]),
-        (ipaddress.IPv6Address, "_ip", "::1", [library.address_text, IPV6.write, HOST.write]),
-        (ipaddress.IPv6Address, "_scope_id", "::1", [
-            library.address_text, IPV6.write, IPV6.is_writable, HOST.write,
-        ]),
-        (ipaddress.IPv4Network, "network_address", "10.0.0.0/8", [
-            library.network_text, NETWORK4.write, NETWORK4.is_writable,
-        ]),
-        (ipaddress.IPv4Network, "_prefixlen", "10.0.0.0/8", [
-            library.network_text, NETWORK4.write, NETWORK4.is_writable,
-        ]),
-        (ipaddress.IPv4Interface, "network", "10.0.0.1/8", [
-            library.network_text, lambda interface: Ipv4AddressFormat(within=[interface]),
-        ]),
-    ]  # fmt: skip
-    for base, slot, text, reads in asks:
-        kind = _raising_at(base, slot)
-        value = kind(text)
-        kind.armed = True
-        for read in reads:
-            with pytest.raises(_SlotRaises, match=f"^{slot}$"):
-                read(value)
+class _Lie:
+    """A data descriptor over the host's storage of one name, which records and refuses, armed."""
+
+    def __init__(self, name: str, read: Callable[[Any], Any], write: Callable[[Any, Any], Any]):
+        self.name, self.read, self.write = name, read, write
+
+    def __get__(self, value: Any, owner: object = None) -> Any:
+        if value is None:
+            return self
+        if type(value).armed:
+            _ASKS.append(self.name)
+            raise _Asked(self.name)
+        return self.read(value)
+
+    def __set__(self, value: Any, held: Any) -> None:
+        self.write(value, held)
+
+
+def _field_of(fields: Callable[[Any], Any], name: str, value: Any) -> Any:
+    return fields(value)[name]
+
+
+def _set_field(fields: Callable[[Any], Any], name: str, value: Any, held: Any) -> None:
+    fields(value)[name] = held
+
+
+def _descriptor_liar(base: type) -> Any:
+    """A subclass with a property of each name the host keeps a value's fields under."""
+    lies: dict[str, Any] = {"armed": False}
+    for owner in base.__mro__:
+        for name in ("_ip", "_scope_id"):
+            if name in vars(owner) and name not in lies:
+                slot = vars(owner)[name]
+                lies[name] = _Lie(name, slot.__get__, slot.__set__)
+    if "__dict__" in vars(base):
+        fields = vars(base)["__dict__"].__get__
+        for name in ("network_address", "network", "netmask", "_prefixlen"):
+            lies[name] = _Lie(
+                name,
+                partial(_field_of, fields, name),
+                partial(_set_field, fields, name),
+            )
+        lies["__dict__"] = _Lie("__dict__", fields, lambda value, held: None)
+    return type("DescriptorLiar", (base,), lies)
+
+
+class _RecordingDict(dict[Any, Any]):
+    """An instance dict of a caller's, set past the host: each lookup of its own records."""
+
+    locals().update(
+        {name: _recorded(name) for name in ("__getitem__", "get", "__contains__", "__missing__")}
+    )
+    armed = True
+
+
+class _LyingKey(str):
+    """
+    A key of a caller's, hashed as a field's name, whose comparison records and refuses once
+    armed; before, it is unequal to the name, so that the dict holds both.
+    """
+
+    armed = False
+
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+    def __eq__(self, other: object) -> bool:
+        if not _LyingKey.armed:
+            return False
+        _ASKS.append("key.__eq__")
+        raise _Asked("key.__eq__")
+
+
+def _asks_of(kind: str, value: Any) -> list[Callable[[], object]]:
+    """Each read of the library over the value, which a liar and an honest value answer alike."""
+    four = "4" in kind
+    if kind.startswith("address"):
+        fmt, within = (IPV4, ["10.0.0.0/8"]) if four else (IPV6, ["2001:db8::/32"])
+        held = Ipv4AddressFormat(within=within) if four else Ipv6AddressFormat(within=within)
+        return [
+            lambda: library.address_text(value),
+            lambda: fmt.write(value),
+            lambda: fmt.is_writable(value),
+            lambda: held.write(value),
+            lambda: held.is_writable(value),
+            lambda: HOST.write(value),
+            lambda: HOST.is_writable(value),
+            lambda: HOST_PORT.write(HostPort(value, 80)),
+            lambda: HOST_PORT.is_writable(HostPort(value, 80)),
+            lambda: str(HostPort(value, 80)),
+            lambda: repr(HostPort(value, 80)),
+            lambda: hash(HostPort(value, 80)),
+            lambda: HostPort(value, 80) == HostPort(ipaddress.ip_address(_TEXTS[kind]), 80),
+            lambda: HostPort(value, 80) != HostPort(ipaddress.ip_address(_TEXTS[kind]), 81),
+        ]
+    address = Ipv4AddressFormat if four else Ipv6AddressFormat
+    network = Ipv4NetworkFormat if four else Ipv6NetworkFormat
+    options: list[Callable[[], object]] = [
+        lambda: library.network_text(value),
+        lambda: address(within=[value])._key(),
+        lambda: address(excluding=[value])._key(),
+        lambda: network(within=[value])._key(),
+    ]
+    if kind.startswith("network"):
+        options += [
+            lambda: network.STANDARD.write(value),
+            lambda: network.STANDARD.is_writable(value),
+        ]
+    return options
+
+
+_TEXTS = {
+    "address4": "10.1.2.3",
+    "address6": "2001:db8::1",
+    "network4": "10.0.0.0/8",
+    "network6": "2001:db8::/32",
+    "interface4": "10.1.2.3/8",
+    "interface6": "2001:db8::1/32",
+}
+_HOST_TYPES = {
+    "address4": ipaddress.IPv4Address,
+    "address6": ipaddress.IPv6Address,
+    "network4": ipaddress.IPv4Network,
+    "network6": ipaddress.IPv6Network,
+    "interface4": ipaddress.IPv4Interface,
+    "interface6": ipaddress.IPv6Interface,
+}
+
+
+def _held_alike(kind: str, liar: Any) -> None:
+    honest = _HOST_TYPES[kind](_TEXTS[kind])
+    type(liar).armed = True
+    try:
+        for ask, honest_ask in zip(_asks_of(kind, liar), _asks_of(kind, honest), strict=True):
+            del _ASKS[:]
+            answer = ask()
+            assert _ASKS == [], (kind, type(liar).__name__)
+            assert answer == honest_ask(), (kind, type(liar).__name__)
+    finally:
+        type(liar).armed = False
+
+
+@pytest.mark.parametrize("kind", list(_HOST_TYPES))
+def test_a_host_value_is_written_by_what_it_holds_and_none_of_its_own_is_asked(kind: str) -> None:
+    # The host's own readers, ``int(address)``, ``scope_id``, ``prefixlen``, ``network_address``,
+    # ``network`` and ``max_prefixlen``, look each up on the value, and its ``__eq__``, ``__hash__``
+    # and ``__repr__`` are its own: a caller's subclass could answer what it does not hold.
+    base = _HOST_TYPES[kind]
+    for liar in (_attribute_liar(base), _descriptor_liar(base)):
+        _held_alike(kind, liar(_TEXTS[kind]))
+
+
+def test_a_pretender_a_host_value_holds_is_refused_by_the_check_of_its_own_type() -> None:
+    # An object that claims a host type, given or held in a value's field, is refused by the
+    # check of the call or the field, and never read by the host's descriptor, whose refusal of
+    # an object of another type is the host's own.
+    for fmt, kind in (
+        (NETWORK4, ipaddress.IPv4Network),
+        (Ipv6NetworkFormat.STANDARD, ipaddress.IPv6Network),
+    ):
+        wanted = rf"^an {kind.__name__} is wanted, not a Pretender$"
+        for ask in (fmt.write, fmt.is_writable):
+            with pytest.raises(TypeError, match=wanted):
+                ask(_pretending(kind))
+    for address, network in (
+        (Ipv4AddressFormat, ipaddress.IPv4Network),
+        (Ipv6AddressFormat, ipaddress.IPv6Network),
+    ):
+        with pytest.raises(TypeError, match=r"^within holds a Pretender, and no network$"):
+            address(within=[_pretending(network)])
+    interface = ipaddress.IPv4Interface("10.0.0.1/8")
+    vars(ipaddress.IPv4Interface)["__dict__"].__get__(interface)["network"] = _pretending(
+        ipaddress.IPv4Network
+    )
+    with pytest.raises(TypeError, match=r"^the interface holds a Pretender, and no network$"):
+        library.network_text(interface)
+    zoneless = ipaddress.IPv6Network("2001:db8::/32")
+    vars(ipaddress.IPv6Network)["__dict__"].__get__(zoneless)["network_address"] = _pretending(
+        ipaddress.IPv6Address
+    )
+    wanted = r"^an IPv6Address is wanted, not a Pretender$"
+    later: list[Callable[[Any], object]] = [
+        Ipv6NetworkFormat.STANDARD.write,
+        lambda held: Ipv6AddressFormat(within=[held]),
+    ]
+    for later_ask in later:
+        with pytest.raises(TypeError, match=wanted):
+            later_ask(zoneless)
+
+
+@pytest.mark.parametrize("kind", [kind for kind in _HOST_TYPES if not kind.startswith("address")])
+def test_a_host_values_instance_dict_is_read_by_dicts_own_items(kind: str) -> None:
+    # A caller may set a dict of its own subclass as the instance dict, and may hold a key of a
+    # subclass of ``str`` hashed as a field's name: neither its lookup nor the key is asked.
+    base = _HOST_TYPES[kind]
+    fields = vars(base)["__dict__"]
+    liar = _attribute_liar(base)
+    recording = liar(_TEXTS[kind])
+    fields.__set__(recording, _RecordingDict(fields.__get__(recording)))
+    _held_alike(kind, recording)
+    keyed = liar(_TEXTS[kind])
+    held = dict(fields.__get__(keyed))
+    lying: dict[object, object] = {_LyingKey(name): None for name in held}
+    lying.update(held)
+    fields.__set__(keyed, lying)
+    _LyingKey.armed = True
+    try:
+        _held_alike(kind, keyed)
+    finally:
+        _LyingKey.armed = False
 
 
 class HostileBytearray(bytearray):

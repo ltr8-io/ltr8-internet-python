@@ -241,12 +241,17 @@ a format refuses them; and `address_text`.
 - **A caller's object is told by its own type**, never by what its `__class__` claims, and is read
   through the built-in type's own methods and buffer: a subclass of `str`, `bytes`, `bytearray` or
   `int` is read as the plain value, and none of its own methods is asked, its `__buffer__` among
-  them. The bits and the prefix length that an `ipaddress` value holds are read as plain `int`s
-  too, and a value that holds none, made past its constructor by `object.__new__`, is a
-  `TypeError`, as one that holds no `int` is. The one exception is the host's: the view of a
-  `bytearray` subclass is `bytearray`'s own, but the host calls the subclass's `__release_buffer__`
-  as the read releases it. What that raises goes to `sys.unraisablehook`, the view is released all
-  the same, and the read answers as it would have.
+  them. An `ipaddress` value is written by what it holds: its bits and zone are read from the host's
+  slots, and a network's or an interface's fields from the instance dict the host's class gives it,
+  by `dict`'s own items. A subclass's `__getattribute__`, properties, `__dict__`, `__eq__`,
+  `__hash__`, `__repr__` and `__str__` are never asked, nor the host's own `int()`, `scope_id`,
+  `prefixlen` and `max_prefixlen`, which look the slot up on the value. The bits and the prefix
+  length are read as plain `int`s, and a value that holds none, made past its constructor by
+  `object.__new__`, is a `TypeError`, as one that holds no `int` is. A `HostPort` compares and
+  hashes an address by its family and bits, and shows it as `IPv4Address('1.2.3.4')`, of its text.
+  The one exception is the host's: the view of a `bytearray` subclass is `bytearray`'s own, but the
+  host calls the subclass's `__release_buffer__` as the read releases it. What that raises goes to
+  `sys.unraisablehook`, the view is released all the same, and the read answers as it would have.
 - **A released `memoryview` is the host's `ValueError`**, `operation forbidden on released
   memoryview object`, from a read, a quiet read, a check and a write alike: a caller's fault, as a
   wrong type is, and no refusal of the library's. `try_read` and `is_valid` raise it.

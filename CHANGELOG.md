@@ -118,6 +118,16 @@ What it must change:
   `ValueError`, as in 1.0.0. A value that holds no bits, no prefix length, no address or no
   network, as one made by `object.__new__`, is a `TypeError`, where 1.0.0 raised the host's
   `AttributeError`.
+- A write of an address or a network, `address_text`, `network_text`, `HostPort` and a network
+  given to `within` or `excluding` write and judge an `ipaddress` value by what it holds: its bits
+  and zone are read from the host's slots, and a network's or an interface's fields from its
+  instance dict. 1.0.0 read them through the value's attributes and the host's properties, so a
+  caller's subclass whose `__getattribute__`, properties or methods answered otherwise was written
+  as it answered. An honest value is written as in 1.0.0.
+- A `HostPort` compares and hashes an address by its family and its bits, and asks nothing of a
+  caller's subclass, as 1.0.0's asked its `__eq__` and `__hash__`. Its `repr` shows an address as
+  its family's type of the library's text, `IPv4Address('1.2.3.4')`, where 1.0.0 showed the
+  address's own `repr`: an IPv4-mapped IPv6 address is shown in its dotted form on every Python.
 - Breaking: a network's prefix length outside 0 to the family's width, which 1.0.0's
   `network_text` wrote, as `10.0.0.0/33` or `10.0.0.0/-1`, is a `ValueError`. Only a value set
   past its constructor holds one: no `IPv4Network` or `IPv6Network` the host makes does.

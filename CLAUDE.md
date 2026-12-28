@@ -267,9 +267,17 @@ broken.
   (`::test_a_subclass_of_octets_is_read_through_the_built_in_buffer_and_released_by_the_host`);
   a released `memoryview` is the host's `ValueError`
   (`::test_a_released_memoryview_is_the_hosts_value_error_from_every_read_and_write`).
+- **A host value is read by what it holds**: an address's bits and zone by the member descriptors
+  of the host's class, and a network's or an interface's fields from the instance dict that the
+  `__dict__` descriptor of the host's class gives, walked by `dict.items` for a plain `str` key.
+  No attribute of the value is looked up, and no property or method of the host's that looks one
+  up is called: `int()`, `scope_id`, `prefixlen`, `network_address`, `network`, `max_prefixlen`,
+  `==`, `hash` and `repr` of the value are not
+  (`::test_a_host_value_is_written_by_what_it_holds_and_none_of_its_own_is_asked`,
+  `::test_a_host_values_instance_dict_is_read_by_dicts_own_items`).
 - **The bits and the prefix length a host's address or network holds are read as plain `int`s**,
-  by the host's own readers and `int.__index__`, so that no method of a caller's subclass of `int`
-  is asked, and a slot outside the family's range is a `ValueError`
+  by `int.__index__`, so that no method of a caller's subclass of `int` is asked, and a slot
+  outside the family's range is a `ValueError`
   (`::test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints`). A value
   that holds no slot is a `TypeError` with no context
   (`::test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context`), and a `HostPort`

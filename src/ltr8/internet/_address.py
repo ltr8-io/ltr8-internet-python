@@ -24,20 +24,46 @@ from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
 from ._text import WHOLE, read, scanned
 
-# The host's own readers of the int an address holds, of its zone and of a network's prefix
-# length. The host keeps the int it was given, which may be a caller's subclass, so each is made a
-# plain int first. A value made past its constructor, as by ``object.__new__``, holds no slot.
-_HELD_BITS = cast(Any, IPv4Address).__int__
-_HELD_SCOPE = cast(Any, IPv6Address).scope_id.fget
-_HELD_PREFIX = cast(Any, IPv4Network).prefixlen.fget
+# What a host value holds, read from the host's own storage and by nothing of a caller's subclass,
+# whose ``__getattribute__``, properties and methods could answer anything. The host's own methods
+# and properties, ``int(address)``, ``scope_id`` and ``prefixlen`` among them, look each slot up
+# on the value, and so would ask the subclass. An address keeps its bits and its zone in slots,
+# read by the member descriptors of the host's class. A network and an interface keep their fields
+# in the instance's dict, read by the ``__dict__`` descriptor of the host's class, which a
+# subclass cannot shadow, and an entry is found by its key alone. The host keeps the int it was
+# given, which may be a caller's subclass, so each is made a plain int after. A value made past its
+# constructor, as by ``object.__new__``, holds no slot and no entry.
+_Read = Callable[[Any], object]
+_BITS4: _Read = vars(IPv4Address)["_ip"].__get__
+_BITS6: _Read = vars(IPv6Address)["_ip"].__get__
+_SCOPE6: _Read = vars(IPv6Address)["_scope_id"].__get__
+_FIELDS_NETWORK4: _Read = vars(IPv4Network)["__dict__"].__get__
+_FIELDS_NETWORK6: _Read = vars(IPv6Network)["__dict__"].__get__
+_FIELDS_INTERFACE4: _Read = vars(IPv4Interface)["__dict__"].__get__
+_FIELDS_INTERFACE6: _Read = vars(IPv6Interface)["__dict__"].__get__
 
 
-def _held(read: Callable[[Any], object], value: object) -> object:
-    """What the host's reader answers of the one slot it reads, or None where the slot is unset."""
+def _held(read: _Read, value: object) -> object:
+    """What the host's slot holds, by its member descriptor, or None where the slot is unset."""
     try:
         return read(value)
+    # A member descriptor runs nothing of a caller's, so the AttributeError of a slot unset is all
+    # it raises: no test can tell this ``except`` from a wider one.
     except AttributeError:
         return None
+
+
+def _field(fields: _Read, value: object, name: str) -> object:
+    """
+    The entry ``name`` of the value's instance dict, or None where it holds none. The dict may be
+    a caller's subclass, whose own lookup could be asked, and a key of a subclass of ``str`` could
+    compare as it likes; so the entries are walked by ``dict``'s own items, and a key is taken
+    where it is a plain ``str`` that is the name.
+    """
+    for key, entry in dict.items(cast(dict[object, object], fields(value))):
+        if type(key) is str and key == name:
+            return entry
+    return None
 
 
 def _what(held: object) -> str:
@@ -45,20 +71,29 @@ def _what(held: object) -> str:
 
 
 def scope_of(address: object) -> object:
-    """An IPv6 address's zone, or None. A slot unset is no zone; its bits refuse it after."""
-    return _held(_HELD_SCOPE, address)
+    """
+    An IPv6 address's zone, or None. An IPv4 address holds none, and nor does a value of no
+    address; a slot unset is no zone. Its bits refuse either after.
+    """
+    if not issubclass(type(address), IPv6Address):
+        return None
+    return _held(_SCOPE6, address)
+
+
+def _network_fields(network: object) -> _Read:
+    if issubclass(type(network), IPv4Network):
+        return _FIELDS_NETWORK4
+    if issubclass(type(network), IPv6Network):
+        return _FIELDS_NETWORK6
+    raise TypeError(f"a network is wanted, not a {type(network).__name__}")
 
 
 def address_in(network: object) -> object:
     """A network's address, or a ``TypeError`` where the network holds none."""
-    held = _held(_network_address, network)
+    held = _field(_network_fields(network), network, "network_address")
     if held is None:
         raise TypeError("the network holds no address")
     return held
-
-
-def _network_address(network: Any) -> object:
-    return network.network_address
 
 
 def bits_of(address: object, width: int) -> int:
@@ -70,7 +105,7 @@ def bits_of(address: object, width: int) -> int:
     family = IPv4Address if width == IPV4_WIDTH else IPv6Address
     if not issubclass(type(address), family):
         raise TypeError(f"an {family.__name__} is wanted, not a {type(address).__name__}")
-    held = _held(_HELD_BITS, address)
+    held = _held(_BITS4 if width == IPV4_WIDTH else _BITS6, address)
     if not real(held, int):
         raise TypeError(f"the address holds {_what(held)}, and no int")
     number = int.__index__(held)
@@ -91,7 +126,7 @@ def packed6(address: object) -> bytes:
 
 def prefix_of(network: object, width: int) -> int:
     """A network's prefix length as a plain ``int``, refused outside 0 to ``width``."""
-    held = _held(_HELD_PREFIX, network)
+    held = _field(_network_fields(network), network, "_prefixlen")
     if not real(held, int):
         raise TypeError(f"the network holds {_what(held)}, and no prefix length")
     length = int.__index__(held)
@@ -260,14 +295,16 @@ def _width(network: IPv4Network | IPv6Network) -> int:
 
 
 def network_of(interface: IPv4Interface | IPv6Interface) -> IPv4Network | IPv6Network:
-    held = _held(_interface_network, interface)
+    """An interface's network, of its family, or a ``TypeError`` where it holds none."""
+    four = issubclass(type(interface), IPv4Interface)
+    if not (four or issubclass(type(interface), IPv6Interface)):
+        raise TypeError(f"an interface is wanted, not a {type(interface).__name__}")
+    held = _field(_FIELDS_INTERFACE4 if four else _FIELDS_INTERFACE6, interface, "network")
     if held is None:
         raise TypeError("the interface holds no network")
+    if not issubclass(type(held), IPv4Network if four else IPv6Network):
+        raise TypeError(f"the interface holds a {type(held).__name__}, and no network")
     return cast(IPv4Network | IPv6Network, held)
-
-
-def _interface_network(interface: Any) -> object:
-    return interface.network
 
 
 def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Address:
@@ -324,7 +361,7 @@ def _net_of(name: str, item: object, width: int) -> Net:
         found = item
     else:
         raise TypeError(f"{name} holds a {type(item).__name__}, and no network")
-    if found.max_prefixlen != width:
+    if _width(found) != width:
         raise ValueError(f"{name} holds a network of the other family")
     return bits_of(address_in(found), width), prefix_of(found, width)
 
