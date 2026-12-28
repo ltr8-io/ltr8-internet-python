@@ -192,4 +192,9 @@ def scan_host(s: str, start: int, end: int) -> Name | bytes | Fail:
 
 
 def _digits_and_points(s: str, start: int, end: int) -> bool:
-    return all(c == "." or c in DIGITS for c in s[start:end])
+    # A loop and no generator: a quiet read makes no exception, and a generator left early is
+    # closed by one.
+    for i in range(start, end):  # noqa: SIM110
+        if s[i] != "." and s[i] not in DIGITS:
+            return False
+    return True

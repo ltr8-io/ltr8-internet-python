@@ -49,66 +49,161 @@ share.
 
 ## A first look
 
-```python
-from ltr8.internet import parse_ipv6
+Each type is read and written by a format: an object made of its options, which does not change.
+Each format's `STANDARD` is the one of no option.
 
-address = parse_ipv6("2001:DB8::1")  # an ipaddress.IPv6Address
-assert str(address) == "2001:db8::1"
+```python
+from ltr8.internet import Ipv6AddressFormat
+
+V6 = Ipv6AddressFormat.STANDARD
+address = V6.read("2001:DB8::1")  # an ipaddress.IPv6Address
+assert V6.write(address) == "2001:db8::1"
+assert V6.read_value("2001:DB8::1", hex) == "0x20010db8000000000000000000000001"
 ```
 
 ```python
-from ltr8.internet import HostName, HostPort, HostPortParser, UriTemplate, parse_ipv4_network
+from ltr8.internet import (
+    EuiFormat,
+    HostNameFormat,
+    HostPortFormat,
+    UriTemplateFormat,
+    parse_ipv4_network,
+)
 
-name = HostName.parse("bücher.example")
+name = HostNameFormat.STANDARD.read("bücher.example")
 assert name.ascii == "xn--bcher-kva.example" and name.unicode == "bücher.example"
 
-host_port = HostPort.parse("[2001:db8::1]:8080")
-assert host_port.port == 8080 and str(host_port) == "[2001:db8::1]:8080"
-assert not HostPortParser(min_port=1024).is_valid("example.com:80")
+host_port = HostPortFormat.STANDARD.read("[2001:db8::1]:8080")
+assert host_port.port == 8080 and HostPortFormat.STANDARD.write(host_port) == "[2001:db8::1]:8080"
+assert not HostPortFormat(min_port=1024).is_valid("example.com:80")
+
+EUI = EuiFormat.STANDARD
+assert EUI.read("00:1A:2b:3c:4d:5e") == bytes.fromhex("001a2b3c4d5e")
+assert EUI.write(bytes.fromhex("001a2b3c4d5e")) == "00-1A-2B-3C-4D-5E"
 
 interface = parse_ipv4_network("10.1.2.3/8")  # keeps the host bits: an IPv4Interface
 assert str(interface) == "10.1.2.3/8"
 
-template = UriTemplate.parse("{+base}/users{?name,page}")
+template = UriTemplateFormat.STANDARD.read("{+base}/users{?name,page}")
 assert template.level == 3 and template.variables == ("base", "name", "page")
 assert template.expand({"base": "https://example.com", "name": "a b"}) == (
     "https://example.com/users?name=a%20b"
 )
 ```
 
-A refusal says why and where:
+A refusal says why and where. A refusal of the caller's own is given to the format, and answers
+the exception that a refused read raises; it is handed the very text the read was given, its range,
+the format, and why:
 
 ```python
-from ltr8.internet import InternetSyntaxError, parse_uri
+from ltr8.internet import InternetSyntaxError, Ipv4AddressFormat, IriFormat
 
+URI = IriFormat(grammar="uri")
 try:
-    parse_uri("http://example.com/a b")
+    URI.read("http://example.com/a b")
 except InternetSyntaxError as error:
     assert (error.reason, error.index) == ("CHARACTER", 20)
     assert str(error) == "the character at index 20 cannot stand in its component"
+
+
+class Refusal:
+    def syntax(self, text, pos, endpos, fmt, reason, index):
+        return ValueError(f"no address: {reason} at {index}")
+
+    def constraint(self, text, pos, endpos, fmt, constraint):
+        return ValueError(f"refused by {constraint}")
+
+
+mine = Ipv4AddressFormat(within=["10.0.0.0/8"], read_refusal=Refusal())
+try:
+    mine.read("192.0.2.1")
+except ValueError as error:
+    assert str(error) == "refused by WITHIN"
 ```
 
 ## The public surface
 
 Every public name is imported from `ltr8.internet`, and every module in it but `__init__` is
-private.
+private. A text, a value and a refusal's arguments are positional only, and each option is by
+keyword.
 
 | What | Names |
 |---|---|
-| An address | `parse_ipv4`, `parse_ipv6`, `try_parse_ipv4`, `try_parse_ipv6`, `is_ipv4`, `is_ipv6`, `address_text`; `IPv4AddressParser`, `IPv6AddressParser` |
-| A network | `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text`; `IPv4NetworkParser`, `IPv6NetworkParser` |
-| An EUI | `parse_eui48`, `parse_eui64`, their `try_parse_` and `is_` forms, `eui48_text`, `eui64_text` |
-| A host name | `HostName` (`ascii`, `unicode`, `parse`, `try_parse`, `is_valid`), `HostNameParser` |
-| A host | `parse_host`, `try_parse_host`, `is_host`, `host_text`; the type `Host` is a `HostName`, an `IPv4Address` or an `IPv6Address` |
-| A host and port | `HostPort` (`host`, `port`), `HostPortParser` |
+| The formats | `Ipv4AddressFormat`, `Ipv6AddressFormat` (`within`, `excluding`); `Ipv4NetworkFormat`, `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`); `EuiFormat` (`width`, `'eui48'` or `'eui64'`); `HostNameFormat` (`allow_idn`); `HostFormat`; `HostPortFormat` (`allow_idn`, `allow_no_port`, `min_port`, `max_port`); `MailboxFormat` (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`); `IriFormat` (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `allow_relative`, `allow_fragment`); `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each also takes `read_refusal` and `write_refusal`, and has `STANDARD` |
+| A read | `fmt.read(text, /, pos=0, endpos=sys.maxsize)`, of the format's type; `read_str`, the text as given, judged; `read_value(text, value, /, pos, endpos)`, a value of the caller's from the parts; `try_read`, `try_read_str`, `try_read_value`, with `None` in place of a refusal; `is_valid`. An EUI's `read` answers `bytes`, and `read_int` and `try_read_int` its `int` |
+| A write | `fmt.write(value, /)`, a `str`; `write_str(text, /)`, the caller's text as given; `write_value(...)` of the parts that `read_value` is handed, for an address, a network and an EUI; an EUI's `write_int`; each with `is_writable`, `is_writable_str`, `is_writable_value`, `is_writable_int` |
+| A refusal of the caller's own | each format's `ReadRefusal` and `WriteRefusal`, the methods each needs; the library's, `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` |
+| A network with its host bits | `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, which answer an `IPv4Interface` or `IPv6Interface`; `network_text`, which writes one |
+| An address written, held to no format | `address_text` |
+| A host name | `HostName` (`ascii`, `unicode`) |
+| A host | the type `Host` is a `HostName`, an `IPv4Address` or an `IPv6Address` |
+| A host and port | `HostPort` (`host`, `port`) |
 | Punycode and IDNA | `decode_punycode`, `try_decode_punycode`, `encode_punycode`, `PunycodeError`, `PunycodeLimitError`, `idna_property`, `idna_character_violation`, `idna_has_right_to_left`, `idna_bidi_violation` |
-| A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`), `parse_uri`, `parse_iri`, their `try_parse_` and `is_` forms, `UriParser`, `IriParser` |
-| A URI Template | `UriTemplate` (`level`, `variables`, `expand`), `UriTemplateParser` |
-| A mailbox | `Mailbox` (`local_part`, `domain`), `MailboxParser` |
-| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `PunycodeLimit`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
-| A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each format's `...SyntaxError` and `...ConstraintError`; the base of a format's two, `AddressParserError`, `NetworkParserError`, `HostParserError`, `HostPortParserError`, `IriParserError`, `MailboxParserError` and `UriTemplateParserError` (an EUI has none); `PunycodeError`, which a `PunycodeSyntaxError` or a `PunycodeLimitError` is; `UriTemplateExpansionError` |
+| A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`) |
+| A URI Template | `UriTemplate` (`level`, `variables`, `expand`) |
+| A mailbox | `Mailbox` (`local_part`, `domain`) |
+| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `PunycodeLimit`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, `InternetTextReason`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+| A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each type's `...SyntaxError` and `...ConstraintError`; the base of a type's two, `AddressParserError`, `NetworkParserError`, `HostParserError`, `HostPortParserError`, `IriParserError`, `MailboxParserError` and `UriTemplateParserError` (an EUI has none); `PunycodeError`, which a `PunycodeSyntaxError` or a `PunycodeLimitError` is; `UriTemplateExpansionError`; `InternetTextError`, a value that no text of the form spells |
+
+A format is immutable, hashable, equal to another of the same resolved options and the same
+refusals, and it pickles where its refusals do. Make one, keep it, and share it between threads.
+
+A refusal of the caller's is any object with the methods, called by position, each answering the
+exception to raise; a format refuses one that lacks a method with a `TypeError` when it is made.
+Each method of a `ReadRefusal` is handed the very object the read was given, its range, held to the
+text, and the format, then why:
+
+| Method | Handed after `(text, pos, endpos, fmt)` | Of |
+|---|---|---|
+| `syntax` | `reason, index` | every format |
+| `constraint` | `constraint` | an address's and a network's `WITHIN` and `EXCLUDING`, a host name's and a host and port's `ALLOW_IDN`, a host and port's `ALLOW_NO_PORT` |
+| `constraint` | `constraint, scheme_end`, the index past the scheme, or `None` where there is none | a reference's `ALLOW_RELATIVE`, `SCHEMES` and `ALLOW_FRAGMENT` |
+| `bound` | `constraint, figure, bound` | a network's `MIN_PREFIX` and `MAX_PREFIX` of its prefix length, a host and port's `MIN_PORT` and `MAX_PORT` of its port, a template's `MAX_LEVEL` of its level |
+| `host_bits` | `prefix_length` | a network's `ZERO_HOST_BITS` |
+| `length` | `constraint, count, bound`, the count of code points | a mailbox's, a reference's and a template's `MIN_LENGTH` and `MAX_LENGTH` |
+
+A `WriteRefusal` has the same methods, each handed the text written, then the format and why, and
+`length(fmt, constraint, count, bound)` is handed no text. Its `unwritable(fmt, reason)`, of an
+`InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
+(`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
+network whose prefix length is past its family's width (`PREFIX_LENGTH`). The library's refusals
+raise a `...SyntaxError`, a `...ConstraintError` or an `InternetTextError`, and are named
+`DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` of the format.
+
+A write answers a text that the format reads back to an equal value, and judges it as the read
+does: a value that the format's options refuse is not written. `write_str` writes the caller's text
+as given, where the format reads it.
 
 The hub's `docs/surface.md` gives each name in each language.
+
+## What the formats replace
+
+The parsers, the statics that read, and each value's `parse`, `try_parse` and `is_valid` are
+removed, and each type is read and written by its format. Each removed name has its equal:
+
+| 1.0.0 | Now |
+|---|---|
+| `parse_ipv4`, `try_parse_ipv4`, `is_ipv4` | `Ipv4AddressFormat.STANDARD`'s `read`, `try_read`, `is_valid` |
+| `parse_ipv6`, `try_parse_ipv6`, `is_ipv6` | `Ipv6AddressFormat.STANDARD`'s `read`, `try_read`, `is_valid` |
+| `IPv4AddressParser(...)`, `IPv6AddressParser(...)` | `Ipv4AddressFormat(...)`, `Ipv6AddressFormat(...)` |
+| `IPv4NetworkParser(...)`, `IPv6NetworkParser(...)` | `Ipv4NetworkFormat(...)`, `Ipv6NetworkFormat(...)` |
+| `parse_eui48`, `try_parse_eui48`, `is_eui48`, `eui48_text` | `EuiFormat.STANDARD`'s `read`, `try_read`, `is_valid`, `write`; `read_int` and `write_int` of an `int` |
+| `parse_eui64`, `try_parse_eui64`, `is_eui64`, `eui64_text` | the same of `EuiFormat(width="eui64")` |
+| `HostName.parse`, `try_parse`, `is_valid`, `HostNameParser(...)` | `HostNameFormat.STANDARD`'s `read`, `try_read`, `is_valid`; `HostNameFormat(...)` |
+| `parse_host`, `try_parse_host`, `is_host`, `host_text` | `HostFormat.STANDARD`'s `read`, `try_read`, `is_valid`, `write` |
+| `HostPort.parse`, `try_parse`, `is_valid`, `HostPortParser(...)` | `HostPortFormat.STANDARD`'s `read`, `try_read`, `is_valid`; `HostPortFormat(...)` |
+| `Mailbox.parse`, `try_parse`, `is_valid`, `MailboxParser(...)` | `MailboxFormat.STANDARD`'s `read`, `try_read`, `is_valid`; `MailboxFormat(...)` |
+| `parse_iri`, `try_parse_iri`, `is_iri`, `IriParser(...)` | `IriFormat.STANDARD`'s `read`, `try_read`, `is_valid`; `IriFormat(...)` |
+| `parse_uri`, `try_parse_uri`, `is_uri`, `UriParser(...)` | the same of `IriFormat(grammar="uri")` |
+| `UriTemplate.parse`, `try_parse`, `is_valid`, `UriTemplateParser(...)` | `UriTemplateFormat.STANDARD`'s `read`, `try_read`, `is_valid`; `UriTemplateFormat(...)` |
+| `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
+| `parser.violation(value)` | `fmt.is_writable(value)`, and `fmt.write(value)`, which raises the refusal |
+| `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
+| `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
+
+Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
+`try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
+a format refuses them; and `address_text`.
 
 ## Rules a newcomer meets
 
@@ -117,22 +212,24 @@ The hub's `docs/surface.md` gives each name in each language.
   read beyond `endpos`.
 - **A refusal is a `ValueError`** with a `reason` and an `index`, and nothing of the text: not the
   text, not a character of it. `index` is an `int`, and is `None` for the four reasons that name no
-  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`. A parser's
-  option refuses with an `...ConstraintError` that names the `constraint`. `try_parse_` answers
-  `None` for either, and `is_` answers whether.
-- **A parser is made of its options, by keyword, and does not change.** Two parsers of the same
-  resolved options are equal, hash alike, and pickle: `UriParser(max_length=8192)` is `UriParser()`.
-  Options that admit nothing raise a `ValueError` (a `TypeError` for the wrong type) when the parser
-  is made.
+  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`. A format's
+  option refuses with an `...ConstraintError` that names the `constraint`. `try_read` answers
+  `None` for either, and `is_valid` answers whether; neither raises, nor calls a refusal.
+- **A format is made of its options, by keyword, and does not change.** Two formats of the same
+  resolved options are equal, hash alike, and pickle: `IriFormat(max_length=8192)` is
+  `IriFormat()`. Options that admit nothing raise a `ValueError` (a `TypeError` for the wrong type,
+  `None` for a boolean among them) when the format is made.
+- **A value function is handed the parts by position**, once, and only for a text that is read. A
+  function that answers `None` is a `TypeError`, since `None` is the answer of `try_read_value`.
 - **No class of the library is subclassed**, and a value (`HostName`, `Iri`, `Mailbox`,
   `UriTemplate`) is made by a read alone.
 - **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
-  `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values, and `address_text`, `network_text`,
-  `host_text`, `HostPort`, a parser's `violation` and the networks of its options raise a
-  `ValueError` for them. No text with a zone is read.
+  `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values: a format's write refuses them as
+  unwritable, and `address_text`, `network_text`, `HostPort` and the networks of a format's options
+  raise a `ValueError` for them. No text with a zone is read.
 - **An interface is no address.** `IPv4Interface("1.2.3.4/8")` is an `IPv4Address` to `ipaddress`,
-  and `address_text`, `host_text`, `HostPort` and an address parser raise a `TypeError` for it,
-  rather than drop its length.
+  and `address_text`, `HostPort` and a format's write raise a `TypeError` for it, rather than drop
+  its length.
 - **A host name is lower case, and only ASCII's letters are folded.** The Kelvin sign is refused,
   not read as `k`. A label is an LDH label, an A-label, or a U-label in NFC, whose characters RFC
   5892 permits by the Unicode of the host, in the context RFC 5892 Appendix A gives, under RFC
@@ -153,7 +250,7 @@ The library reads what `ipaddress` does not, and refuses what it takes; each cla
 | `10.0.0.0`, as a network | `IPv4Interface` takes it as `/32` | refused: the slash is the form |
 | `10.0.0.0/255.0.0.0`, `10.0.0.0/0.255.255.255` | takes a netmask and a hostmask | refused: only a prefix length |
 | `10.0.0.0/08`, `2001:db8::/032` | takes a leading zero in the length | refused |
-| `10.0.0.1/8` | `IPv4Network` refuses host bits | read: an `IPv4Interface`, which holds them; a network parser asks for none and answers `IPv4Network` |
+| `10.0.0.1/8` | `IPv4Network` refuses host bits | read by `parse_ipv4_network`: an `IPv4Interface`, which holds them; a network format asks for none and answers `IPv4Network` |
 | `::ffff:1.2.3.4` written | by the host's version | always `::ffff:1.2.3.4`, and `64:ff9b::102:304` for the rest, as RFC 5952 writes it |
 
 `urllib.parse` splits a reference and judges none of it, `email.utils` reads a display name beside
@@ -179,9 +276,9 @@ text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
-| URI reference, IRI reference | 8,192 code points | 65,536 | `UriParser`, `IriParser`: `max_length`, and `min_length` |
-| URI Template | 8,192 code points | 65,536 | `UriTemplateParser`: `max_length`, and `min_length` |
-| Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 | `MailboxParser`: `max_length`, and `min_length` |
+| URI reference, IRI reference | 8,192 code points | 65,536 | `IriFormat`: `max_length`, and `min_length` |
+| URI Template | 8,192 code points | 65,536 | `UriTemplateFormat`: `max_length`, and `min_length` |
+| Mailbox with `allow_dot_atom_domain` | 1,024 code points | 8,192 | `MailboxFormat`: `max_length`, and `min_length` |
 | Punycode | 256 code points | 256 | fixed: a `PunycodeLimitError` of `TOO_LONG` at the start of the range; written, `encode_punycode` raises it with no index |
 | Host name | 253 octets as A-labels, 63 in a label | none | `NAME_TOO_LONG`, `LABEL_TOO_LONG` |
 | Mailbox local part | 64 octets of UTF-8 | none | `LOCAL_PART_TOO_LONG` |
@@ -189,19 +286,20 @@ text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of
 A caller who needs a longer reference raises the default, to 65,536 at the most:
 
 ```python
-from ltr8.internet import IriParser
+from ltr8.internet import IriFormat
 
-parser = IriParser(max_length=20_000)
-assert parser.is_valid("a" * 20_000)
-assert not parser.is_valid("a" * 20_001)
+LONG = IriFormat(max_length=20_000)
+assert LONG.is_valid("a" * 20_000)
+assert not LONG.is_valid("a" * 20_001)
 ```
 
-A text past the upper bound is read by a parser of the caller's own, and the library does not read
+A text past the upper bound is read by a reader of the caller's own, and the library does not read
 it.
 
 `min_length` is judged before `max_length`. A `max_length` of 0 is a limit for a reference and a
 template, whose text may be empty, and a mailbox's is at least 1. The length options of a mailbox
-without `allow_dot_atom_domain` are refused when the parser is made.
+without `allow_dot_atom_domain` are refused when the format is made. A write is held to the lengths
+as a read is.
 
 **Template expansion is unbounded.** `UriTemplate.expand` takes the values the caller gives and
 writes what they come to: a template of 2,000 expressions over a value of 5,000 characters writes
@@ -238,8 +336,8 @@ a name of two characters costs about 130 octets for three characters of the text
 A text of a megabyte that is a host name of such labels takes about 2.4 seconds to read. A host
 name that is past 253 octets is refused only after the whole text is read, since a fault later in
 the text is the one reported. A caller that takes names from an untrusted source limits the text
-first. A read of a range copies the range alone: `parse_ipv4(huge, 10_000_000, 10_000_007)`
-allocates under 4 KiB.
+first. A read of a range copies the range alone:
+`Ipv4AddressFormat.STANDARD.read(huge, 10_000_000, 10_000_007)` allocates under 4 KiB.
 
 ## Conformance
 
@@ -248,9 +346,10 @@ not fetched. It holds 8,662 cases in 40 files. The library answers 7,121 and ski
 of `octets`, which are texts as octets, and a `str` library has no read of those. It holds a lone
 surrogate, a prefix of a list, a text too long to write, an expansion of a lone surrogate and a
 network of the other family, so it runs those, and the 15 cases of an option below 0, which Python's
-`int` holds. Each case is asked of the plain read, a parser made with its options, the read that
-answers `None`, the one that answers whether, a range of a larger text, the judgement of the value
-by the options, and the writer.
+`int` holds. Each case is asked of the format of its options, by each read and the read that
+answers `None`, the one that answers whether, a range of a larger text, a read of the text as
+given, a value function and a refusal of the caller's, and of the format's writes, of the value, of
+its parts and of the text as given.
 
 ## Unicode
 

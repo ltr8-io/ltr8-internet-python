@@ -1,8 +1,8 @@
 """
-A URI Template (RFC 6570): its read, its parser, and its expansion, which section 3.2.1's rules
-state where Appendix A's table does not. The template is held as its text, its level and its names,
-and read again where it is expanded, which is a scan of a text that is known to be one: a parsed
-template is no larger than its text, whatever it holds.
+A URI Template (RFC 6570), the value that ``UriTemplateFormat`` reads, and its expansion, which
+section 3.2.1's rules state where Appendix A's table does not. The template is held as its text,
+its level and its names, and read again where it is expanded, which is a scan of a text that is
+known to be one: a template read is no larger than its text, whatever it holds.
 """
 
 import re
@@ -10,21 +10,12 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, final
 
-from ._errors import (
-    Constraint,
-    Fail,
-    UriTemplateConstraintError,
-    UriTemplateSyntaxError,
-    constraint_of,
-    expansion_of,
-)
-from ._frozen import Frozen, Parser, lengths, no_subclass, whole
+from ._errors import expansion_of
+from ._frozen import Frozen, no_subclass
 from ._scan_template import Template, scan_template
-from ._text import WHOLE, read_limited
 
 DEFAULT_MAX_LENGTH = 8192
 UPPER_BOUND = 65536
-_LEVELS = range(1, 5)
 
 # The value of a variable: a string, a list of strings, or a map of strings in the order it
 # expands in.
@@ -201,8 +192,7 @@ class UriTemplate(Frozen):
     """
     A URI Template of RFC 6570: its text, the lowest level of section 1.2 that holds it, and the
     names of its variables in the order of their first use. It is immutable and hashable, and equal
-    by its text. A template is made by ``parse``, and by ``UriTemplateParser``, and by nothing
-    else.
+    by its text. A template is made by the reads of ``UriTemplateFormat``, and by nothing else.
 
     Attributes:
         level: 1 to 4.
@@ -220,7 +210,7 @@ class UriTemplate(Frozen):
         no_subclass(cls)
 
     def __init__(self, *args: object, **kwargs: object) -> None:
-        raise TypeError("a UriTemplate is made by UriTemplate.parse, and by nothing else")
+        raise TypeError("a UriTemplate is made by a read of a format, and by nothing else")
 
     @classmethod
     def _make(cls, text: str, scanned: Template) -> "UriTemplate":
@@ -239,29 +229,6 @@ class UriTemplate(Frozen):
     def variables(self) -> tuple[str, ...]:
         """The names of the variables in the order of their first use, each once."""
         return self._variables
-
-    @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = WHOLE) -> "UriTemplate":
-        """
-        Reads a template, at most 8,192 code points, as RFC 6570 section 2 writes it. A
-        ``UriTemplateParser`` reads a longer one, to 65,536 code points.
-
-        Raises:
-            UriTemplateSyntaxError: if the text is no template.
-            UriTemplateConstraintError: if it is of more than 8,192 code points.
-            TypeError: if the text is not a ``str`` or a position is no ``int``.
-        """
-        return _DEFAULT.parse(text, pos, endpos)
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = WHOLE) -> "UriTemplate | None":
-        """As ``parse``, with None in place of a refusal."""
-        return _DEFAULT.try_parse(text, pos, endpos)
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = WHOLE) -> bool:
-        """Whether ``parse`` reads the text, or the part of it."""
-        return _DEFAULT.is_valid(text, pos, endpos)
 
     def expand(self, variables: Variables, /) -> str:
         """
@@ -282,7 +249,9 @@ class UriTemplate(Frozen):
         return self._text
 
     def __repr__(self) -> str:
-        return f"UriTemplate.parse({self._text!a})"
+        # The read that makes it, as 1.0.0's ``UriTemplate.parse(…)`` was: it evaluates to an
+        # equal template where the format of no option reads it, as 1.0.0's did.
+        return f"UriTemplateFormat.STANDARD.read({self._text!a})"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not UriTemplate:
@@ -302,123 +271,3 @@ def _remake(text: str) -> UriTemplate:
     if not isinstance(scanned, Template):
         raise ValueError("the pickle holds no URI Template")
     return UriTemplate._make(text, scanned)
-
-
-@final
-class UriTemplateParser(Parser[UriTemplate]):
-    """
-    Reads a URI Template as ``UriTemplate.parse`` does, with options. It is immutable, so it may be
-    shared between threads. Two parsers made of the same options, once resolved, are equal:
-    ``max_length=8192`` and none make one parser, and so do ``min_length=0`` and none, and
-    ``max_level=4`` and none.
-
-    ``min_length`` and ``max_length`` count the code points of the text, and are judged before
-    any character is read. ``max_length`` is 8,192 where it is not set, 65,536 at the most, and 0
-    is a limit: the empty text is a template. ``max_level`` admits a template of that level or
-    below.
-
-    Args:
-        min_length: The fewest code points of the text, or None.
-        max_length: The most code points of the text, or None.
-        max_level: The highest level admitted, 1 to 4, or None.
-
-    Raises:
-        TypeError: if an option is no ``int``.
-        ValueError: if ``min_length`` is below 0, ``max_length`` is below 0 or above 65,536,
-            ``min_length`` is above ``max_length``, set or by default, or ``max_level`` is outside
-            1 to 4.
-    """
-
-    __slots__ = ("_least", "_level", "_most")
-
-    _least: int
-    _most: int
-    _level: int
-
-    def __init_subclass__(cls, **kwargs: object) -> None:
-        no_subclass(cls)
-
-    def __init__(
-        self,
-        *,
-        min_length: int | None = None,
-        max_length: int | None = None,
-        max_level: int | None = None,
-    ) -> None:
-        least, most = lengths(min_length, max_length, DEFAULT_MAX_LENGTH, UPPER_BOUND, floor=0)
-        level = whole("max_level", max_level)
-        if level is not None and level not in _LEVELS:
-            raise ValueError("max_level is outside 1 to 4")
-        object.__setattr__(self, "_least", least)
-        object.__setattr__(self, "_most", most)
-        object.__setattr__(self, "_level", 4 if level is None else level)
-
-    @property
-    def min_length(self) -> int:
-        """The fewest code points of the text, 0 where none is set."""
-        return self._least
-
-    @property
-    def max_length(self) -> int:
-        """The most code points of the text, 8,192 where none is set."""
-        return self._most
-
-    @property
-    def max_level(self) -> int:
-        """The highest level admitted, 4 where none is set."""
-        return self._level
-
-    def parse(self, text: str, /, pos: int = 0, endpos: int = WHOLE) -> UriTemplate:
-        """
-        As ``UriTemplate.parse`` reads, held to the options.
-
-        Raises:
-            UriTemplateSyntaxError: if the text is no template.
-            UriTemplateConstraintError: if it is of a length or a level that an option refuses.
-            TypeError: if the text is not a ``str`` or a position is no ``int``.
-        """
-        return read_limited(
-            text,
-            pos,
-            endpos,
-            (self._least, self._most),
-            self._scan,
-            UriTemplateSyntaxError,
-            UriTemplateConstraintError,
-        )
-
-    def _scan(self, s: str) -> UriTemplate | Fail:
-        scanned = scan_template(s)
-        if isinstance(scanned, Fail):
-            return scanned
-        if scanned.level > self._level:
-            raise constraint_of(UriTemplateConstraintError, "MAX_LEVEL")
-        return UriTemplate._make(s, scanned)
-
-    def violation(self, template: UriTemplate, /) -> Constraint | None:
-        """
-        The option that the template breaks, which is ``'MAX_LEVEL'`` alone, or None. A length is
-        of a text, and no template is judged for it.
-
-        Raises:
-            TypeError: if the argument is no ``UriTemplate``.
-        """
-        if not isinstance(template, UriTemplate):
-            raise TypeError(f"a UriTemplate is wanted, not a {type(template).__name__}")
-        return "MAX_LEVEL" if template.level > self._level else None
-
-    def _key(self) -> tuple[Any, ...]:
-        return (self._least, self._most, self._level)
-
-    def _given(self) -> dict[str, Any]:
-        given: dict[str, Any] = {}
-        if self._least != 0:
-            given["min_length"] = self._least
-        if self._most != DEFAULT_MAX_LENGTH:
-            given["max_length"] = self._most
-        if self._level != 4:
-            given["max_level"] = self._level
-        return given
-
-
-_DEFAULT = UriTemplateParser()

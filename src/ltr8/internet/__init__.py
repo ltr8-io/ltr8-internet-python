@@ -1,36 +1,29 @@
 """
-Network identifiers, read strictly and judged by the standards: addresses and networks (RFC 3986,
-RFC 4291, RFC 4632), EUIs, host names (RFC 1123, IDNA2008, RFC 3492), hosts and ports, URI and IRI
-references (RFC 3986, RFC 3987), URI Templates (RFC 6570), and mailboxes (RFC 5322).
+Network identifiers, read and written strictly by formats and judged by the standards: addresses
+and networks (RFC 3986, RFC 4291, RFC 4632), EUIs, host names (RFC 1123, IDNA2008, RFC 3492), hosts
+and ports, URI and IRI references (RFC 3986, RFC 3987), URI Templates (RFC 6570), and mailboxes
+(RFC 5322).
 """
 
-from . import _address, _hostport, _mailbox, _name, _reference, _template
+from . import (
+    _address,
+    _formats_address,
+    _formats_host,
+    _formats_text,
+    _hostport,
+    _mailbox,
+    _name,
+    _reference,
+    _template,
+)
 from ._address import (
-    IPv4AddressParser,
-    IPv4NetworkParser,
-    IPv6AddressParser,
-    IPv6NetworkParser,
     address_text,
-    eui48_text,
-    eui64_text,
-    is_eui48,
-    is_eui64,
-    is_ipv4,
     is_ipv4_network,
-    is_ipv6,
     is_ipv6_network,
     network_text,
-    parse_eui48,
-    parse_eui64,
-    parse_ipv4,
     parse_ipv4_network,
-    parse_ipv6,
     parse_ipv6_network,
-    try_parse_eui48,
-    try_parse_eui64,
-    try_parse_ipv4,
     try_parse_ipv4_network,
-    try_parse_ipv6,
     try_parse_ipv6_network,
 )
 from ._errors import (
@@ -53,6 +46,8 @@ from ._errors import (
     InternetConstraintError,
     InternetError,
     InternetSyntaxError,
+    InternetTextError,
+    InternetTextReason,
     IriConstraintError,
     IriParserError,
     IriReason,
@@ -76,36 +71,30 @@ from ._errors import (
     UriTemplateReason,
     UriTemplateSyntaxError,
 )
-from ._hostport import HostPort, HostPortParser
-from ._mailbox import Mailbox, MailboxParser
+from ._formats_address import (
+    EuiFormat,
+    Ipv4AddressFormat,
+    Ipv4NetworkFormat,
+    Ipv6AddressFormat,
+    Ipv6NetworkFormat,
+)
+from ._formats_host import HostFormat, HostNameFormat, HostPortFormat
+from ._formats_text import IriFormat, MailboxFormat, UriTemplateFormat
+from ._hostport import HostPort
+from ._mailbox import Mailbox
 from ._name import (
     Host,
     HostName,
-    HostNameParser,
     decode_punycode,
     encode_punycode,
-    host_text,
     idna_bidi_violation,
     idna_character_violation,
     idna_has_right_to_left,
     idna_property,
-    is_host,
-    parse_host,
     try_decode_punycode,
-    try_parse_host,
 )
-from ._reference import (
-    Iri,
-    IriParser,
-    UriParser,
-    is_iri,
-    is_uri,
-    parse_iri,
-    parse_uri,
-    try_parse_iri,
-    try_parse_uri,
-)
-from ._template import UriTemplate, UriTemplateParser
+from ._reference import Iri
+from ._template import UriTemplate
 
 __all__ = [
     "AddressConstraintError",
@@ -113,38 +102,42 @@ __all__ = [
     "AddressReason",
     "AddressSyntaxError",
     "Constraint",
+    "EuiFormat",
     "EuiReason",
     "EuiSyntaxError",
     "ExpansionReason",
     "Host",
+    "HostFormat",
     "HostName",
     "HostNameConstraintError",
-    "HostNameParser",
+    "HostNameFormat",
     "HostParserError",
     "HostPort",
     "HostPortConstraintError",
-    "HostPortParser",
+    "HostPortFormat",
     "HostPortParserError",
     "HostPortReason",
     "HostPortSyntaxError",
     "HostReason",
     "HostSyntaxError",
-    "IPv4AddressParser",
-    "IPv4NetworkParser",
-    "IPv6AddressParser",
-    "IPv6NetworkParser",
     "InternetConstraintError",
     "InternetError",
     "InternetSyntaxError",
+    "InternetTextError",
+    "InternetTextReason",
+    "Ipv4AddressFormat",
+    "Ipv4NetworkFormat",
+    "Ipv6AddressFormat",
+    "Ipv6NetworkFormat",
     "Iri",
     "IriConstraintError",
-    "IriParser",
+    "IriFormat",
     "IriParserError",
     "IriReason",
     "IriSyntaxError",
     "Mailbox",
     "MailboxConstraintError",
-    "MailboxParser",
+    "MailboxFormat",
     "MailboxParserError",
     "MailboxReason",
     "MailboxSyntaxError",
@@ -157,57 +150,34 @@ __all__ = [
     "PunycodeLimitError",
     "PunycodeReason",
     "PunycodeSyntaxError",
-    "UriParser",
     "UriTemplate",
     "UriTemplateConstraintError",
     "UriTemplateExpansionError",
-    "UriTemplateParser",
+    "UriTemplateFormat",
     "UriTemplateParserError",
     "UriTemplateReason",
     "UriTemplateSyntaxError",
     "address_text",
     "decode_punycode",
     "encode_punycode",
-    "eui48_text",
-    "eui64_text",
-    "host_text",
     "idna_bidi_violation",
     "idna_character_violation",
     "idna_has_right_to_left",
     "idna_property",
-    "is_eui48",
-    "is_eui64",
-    "is_host",
-    "is_ipv4",
     "is_ipv4_network",
-    "is_ipv6",
     "is_ipv6_network",
-    "is_iri",
-    "is_uri",
     "network_text",
-    "parse_eui48",
-    "parse_eui64",
-    "parse_host",
-    "parse_ipv4",
     "parse_ipv4_network",
-    "parse_ipv6",
     "parse_ipv6_network",
-    "parse_iri",
-    "parse_uri",
     "try_decode_punycode",
-    "try_parse_eui48",
-    "try_parse_eui64",
-    "try_parse_host",
-    "try_parse_ipv4",
     "try_parse_ipv4_network",
-    "try_parse_ipv6",
     "try_parse_ipv6_network",
-    "try_parse_iri",
-    "try_parse_uri",
 ]
 
 for _name_of in __all__:
     _object = globals()[_name_of]
     if getattr(_object, "__module__", "").startswith(__name__ + "."):
         _object.__module__ = __name__
-del _name_of, _object, _address, _hostport, _mailbox, _name, _reference, _template
+del _name_of, _object
+del _address, _formats_address, _formats_host, _formats_text
+del _hostport, _mailbox, _name, _reference, _template

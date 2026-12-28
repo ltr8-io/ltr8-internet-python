@@ -112,8 +112,10 @@ def _dotted(
     # room for two more.
     if (len(groups) != 6) if compressed < 0 else (len(groups) > 5):
         return Fail("GROUP_COUNT", dot)
-    if any(s[i] not in DIGITS for i in range(first, dot)):
-        return Fail("UNEXPECTED_CHARACTER", dot)
+    for i in range(first, dot):
+        # A loop and no generator: a quiet read makes no exception.
+        if s[i] not in DIGITS:
+            return Fail("UNEXPECTED_CHARACTER", dot)
     if dot - first > 1 and s[first] == "0":
         return Fail("LEADING_ZERO", dot)
     value = 0

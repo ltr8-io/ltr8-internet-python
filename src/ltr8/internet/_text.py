@@ -14,13 +14,7 @@ from typing import Any
 
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
-from ._errors import (
-    Fail,
-    InternetConstraintError,
-    InternetSyntaxError,
-    constraint_of,
-    message_of,
-)
+from ._errors import Fail, InternetSyntaxError, message_of
 
 
 def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
@@ -79,30 +73,11 @@ def read[T, E: InternetSyntaxError[Any]](
     return answer
 
 
-def read_limited[T, E: InternetSyntaxError[Any], C: InternetConstraintError](
-    text: str,
-    pos: int,
-    endpos: int,
-    limits: tuple[int, int],
-    scan: Callable[[str], T | Fail],
-    kind: type[E],
-    constraint: type[C],
-) -> T:
-    """
-    As ``read``, once the range is held to ``(least, most)`` code points, which is judged before
-    any character of it is read, a least before a most, and copies no part of it. The refusal
-    states the limit it broke.
-    """
+def scanned[T](text: str, pos: int, endpos: int, scan: Callable[[str], T | Fail]) -> T | None:
+    """What ``scan`` reads of the range, or None where it refuses it: no exception is made."""
     start, end = span(text, pos, endpos)
-    least, most = limits
-    if is_shorter_than(text, start, end, least):
-        raise constraint_of(constraint, "MIN_LENGTH", least)
-    if is_longer_than(text, start, end, most):
-        raise constraint_of(constraint, "MAX_LENGTH", most)
     answer = scan(part(text, start, end))
-    if isinstance(answer, Fail):
-        raise refusal(kind, answer, start)
-    return answer
+    return None if isinstance(answer, Fail) else answer
 
 
 # What ``pos`` and ``endpos`` are where none is given.
