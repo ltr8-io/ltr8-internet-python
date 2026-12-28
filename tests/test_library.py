@@ -1252,11 +1252,12 @@ def test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context() -> No
         (lambda interface: Ipv6AddressFormat(within=[interface]), i6),
     ]  # fmt: skip
     assert len(asks) == 28
-    held_nothing = (
-        r"^the (address|network) holds (nothing|no address)|^the interface holds no network"
-    )
+    held_nothing = r"^the (address|network) holds (nothing|no address)"
     for ask, value in asks:
-        with pytest.raises(TypeError, match=held_nothing) as refused:
+        # An interface is refused for the network it holds, and not for a slot of none read after.
+        unset_interface = value is i4 or value is i6
+        held = r"^the interface holds no network$" if unset_interface else held_nothing
+        with pytest.raises(TypeError, match=held) as refused:
             ask(value)
         assert refused.value.__context__ is None
         assert refused.value.__cause__ is None
@@ -1265,6 +1266,55 @@ def test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context() -> No
     no_length.network_address = ipaddress.IPv4Address("10.0.0.0")
     with pytest.raises(TypeError, match=r"^the network holds nothing, and no prefix length$"):
         library.network_text(no_length)
+
+
+class _SlotRaises(Exception):
+    """What a caller's subclass raises, reading the one slot it is armed for."""
+
+
+def _raising_at(base: type, slot: str) -> Any:
+    # The host's reader of a slot reads it through the value's own ``__getattribute__``, so a
+    # caller's subclass runs there; armed only once made, as the host's constructor reads it too.
+    class Raising(base):  # type: ignore[misc]
+        armed = False
+
+        def __getattribute__(self, name: str) -> Any:
+            if name == slot and type(self).armed:
+                raise _SlotRaises(slot)
+            return super().__getattribute__(name)
+
+    return Raising
+
+
+def test_what_a_caller_raises_reading_a_slot_is_left_as_it_is() -> None:
+    # The library catches the AttributeError of a slot unset alone: another exception that a
+    # caller's subclass raises there reaches the caller as it was raised, and is no TypeError.
+    asks: list[tuple[type, str, str, list[Callable[[Any], object]]]] = [
+        (ipaddress.IPv4Address, "_ip", "1.2.3.4", [
+            library.address_text, IPV4.write, IPV4.is_writable, HOST.write,
+            lambda address: HostPort(address, 80),
+        ]),
+        (ipaddress.IPv6Address, "_ip", "::1", [library.address_text, IPV6.write, HOST.write]),
+        (ipaddress.IPv6Address, "_scope_id", "::1", [
+            library.address_text, IPV6.write, IPV6.is_writable, HOST.write,
+        ]),
+        (ipaddress.IPv4Network, "network_address", "10.0.0.0/8", [
+            library.network_text, NETWORK4.write, NETWORK4.is_writable,
+        ]),
+        (ipaddress.IPv4Network, "_prefixlen", "10.0.0.0/8", [
+            library.network_text, NETWORK4.write, NETWORK4.is_writable,
+        ]),
+        (ipaddress.IPv4Interface, "network", "10.0.0.1/8", [
+            library.network_text, lambda interface: Ipv4AddressFormat(within=[interface]),
+        ]),
+    ]  # fmt: skip
+    for base, slot, text, reads in asks:
+        kind = _raising_at(base, slot)
+        value = kind(text)
+        kind.armed = True
+        for read in reads:
+            with pytest.raises(_SlotRaises, match=f"^{slot}$"):
+                read(value)
 
 
 class HostileBytearray(bytearray):
