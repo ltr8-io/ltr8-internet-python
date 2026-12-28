@@ -125,8 +125,9 @@ except ValueError as error:
 ## The public surface
 
 Every public name is imported from `ltr8.internet`, and every module in it but `__init__` is
-private. A text, a value and a refusal's arguments are positional only, and each option is by
-keyword.
+private. Each public class names `ltr8.internet` as its module, a format's `ReadRefusal` and
+`WriteRefusal` among them: `ltr8.internet.IriFormat.ReadRefusal`. A text, a value and a
+refusal's arguments are positional only, and each option is by keyword.
 
 | What | Names |
 |---|---|

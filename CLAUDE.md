@@ -271,6 +271,9 @@ broken.
   exactly** (`::test_every_hint_resolves`, `::test_the_surface_is_what_all_names`,
   `::test_each_public_class_has_exactly_its_public_members`). The types of the reasons, of the
   constraints and of a host are public.
+- **Every public class names `ltr8.internet` as its module**, a format's `ReadRefusal` and
+  `WriteRefusal` among them, and the package and its `__qualname__` find it
+  (`::test_every_public_class_names_the_package_and_is_found_by_its_name`).
 - **A property of every code point is RFC 5892's by the host's Unicode**
   (`::test_every_code_point_has_the_property_of_the_hosts_unicode`).
 - **Template expansion is section 3.2.1's, and unbounded**

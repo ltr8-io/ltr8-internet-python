@@ -48,7 +48,9 @@ What it gains:
   `length` are `bound`, of a network's prefix, a port and a template's level, handed the figure and
   its bound, `host_bits`, of a network's host bits, handed its prefix length, and a write's
   `unwritable`, handed the reason alone. A reference's `constraint` is handed the index past its
-  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own.
+  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol
+  names the package as its module, as every public class does: its `repr`, a signature and a type
+  checker's message spell it `ltr8.internet.IriFormat.ReadRefusal`, and a pickle finds it there.
 - `InternetTextError`, a `ValueError` and no `InternetError`, with a `reason` of its own,
   `InternetTextReason`: what a write raises by default for a value that no text of the form
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than

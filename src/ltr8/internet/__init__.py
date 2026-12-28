@@ -176,10 +176,19 @@ __all__ = [
     "try_parse_ipv6_network",
 ]
 
-for _name_of in __all__:
-    _object = globals()[_name_of]
+# Each public name, and each public class nested in a class of them, a format's ``ReadRefusal`` and
+# ``WriteRefusal``, names this package as its module, which with its ``__qualname__`` finds it.
+_waiting = [globals()[_name_of] for _name_of in __all__]
+while _waiting:
+    _object = _waiting.pop()
     if getattr(_object, "__module__", "").startswith(__name__ + "."):
         _object.__module__ = __name__
-del _name_of, _object
+        if isinstance(_object, type):
+            _waiting += [
+                _inner
+                for _attribute, _inner in vars(_object).items()
+                if not _attribute.startswith("_") and isinstance(_inner, type)
+            ]
+del _object, _waiting
 del _address, _formats_address, _formats_host, _formats_text
 del _hostport, _mailbox, _name, _reference, _template

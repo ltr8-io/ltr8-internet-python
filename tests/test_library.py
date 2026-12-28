@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import copy
 import importlib
 import inspect
 import ipaddress
@@ -87,6 +88,61 @@ def test_the_surface_is_what_all_names() -> None:
     # Nothing else of the package is public: a name without an underscore that is not in __all__.
     public = {name for name in dir(library) if not name.startswith("_")}
     assert public == set(library.__all__)
+
+
+def _public_classes() -> list[type]:
+    """Every class of the surface, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in library.__all__]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
+    assert nested == {
+        f"{fmt.__name__}.{protocol}"
+        for fmt in FORMATS
+        for protocol in ("ReadRefusal", "WriteRefusal")
+    }
+    for cls in classes:
+        assert cls.__module__ == "ltr8.internet", cls.__qualname__
+        # The pair finds the class, so that a pickle by reference and a copy give it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    for fmt in FORMATS:
+        signature = str(inspect.signature(fmt))
+        assert "ltr8.internet._" not in signature, fmt.__name__
+        for protocol in ("ReadRefusal", "WriteRefusal"):
+            spelled = f"ltr8.internet.{fmt.__name__}.{protocol} | None"
+            assert spelled in signature, (fmt.__name__, protocol)
+            nested_protocol = getattr(fmt, protocol)
+            typing.get_type_hints(nested_protocol)
+            methods = [m for m in vars(nested_protocol) if not m.startswith("_")]
+            assert methods, (fmt.__name__, protocol)
+            for method in methods:
+                hints = typing.get_type_hints(getattr(nested_protocol, method))
+                assert "return" in hints, (fmt.__name__, protocol, method)
+    # The library's own refusals, the defaults, are of private classes, and no public name.
+    for fmt in FORMATS:
+        for default in (fmt.DEFAULT_READ_REFUSAL, fmt.DEFAULT_WRITE_REFUSAL):
+            assert type(default) not in classes
+            assert type(default).__module__.startswith("ltr8.internet._")
 
 
 # The public members of each public class, held exactly: a member added or lost is seen here, and
