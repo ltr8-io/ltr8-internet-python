@@ -1705,6 +1705,39 @@ def test_octets_past_four_times_the_bound_are_refused_before_they_are_decoded(fm
         assert peak < 128 * 1024, (ask, peak)
 
 
+FOUR_OCTETS = "\U0001f600"
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        IriFormat(max_length=10),
+        IriFormat(grammar="uri", max_length=10),
+        MailboxFormat(allow_dot_atom_domain=True, max_length=10),
+    ],
+)
+def test_octets_of_four_octet_characters_within_the_bound_are_read_as_their_text(fmt: Any) -> None:
+    # Octets more than three times the bound may still be within it, up to four times: the size
+    # settles only what is past four times. Each text is ten code points or fewer, of 31 to 40
+    # octets, and is read as its text is, to its value or to the same refusal, which is no length.
+    for text in ("s:/" + FOUR_OCTETS * 7, "a@" + FOUR_OCTETS * 8, FOUR_OCTETS * 10):
+        octets = text.encode()
+        assert len(text) <= 10, text
+        assert 30 < len(octets) <= 40, text
+        answer = _answer(fmt.read, text)
+        assert _answer(fmt.read, octets) == answer
+        assert _answer(fmt.read, memoryview(octets)) == answer
+        assert fmt.try_read(octets) == fmt.try_read(text)
+        assert fmt.is_valid(octets) is fmt.is_valid(text)
+        assert "MAX_LENGTH" not in str(answer)
+    # One code point more is past the bound, as a text and as its octets alike.
+    longer = FOUR_OCTETS * 11
+    refused = _answer(fmt.read, longer)
+    assert _answer(fmt.read, longer.encode()) == refused
+    assert refused[1][1:] == ("MAX_LENGTH", 10, 11)  # type: ignore[index]
+    assert fmt.try_read(longer.encode()) is None
+
+
 # What every code point is, by the Unicode version of the host: the counts of each property, which
 # a change of the library's reading of RFC 5892 moves. The hub's tool reads all 1,114,112 the same
 # way on each of these.
