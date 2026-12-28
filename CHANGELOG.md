@@ -87,6 +87,12 @@ What it must change:
 - A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
   is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
   a write.
+- Breaking: `encode_punycode` of a text that holds a lone surrogate raised a plain `ValueError` in
+  1.0.0, of `args` `('the text holds a lone surrogate',)`, and raises an `InternetTextError`, of
+  `args` `('the text holds a lone surrogate', 'CODE_POINT')`. Code that catches `ValueError` is
+  unchanged. Code that unpacks one, `(message,) = error.args`, reads `error.args[0]`, and code
+  that matches the `args` whole, or `type(error) is ValueError`, matches the new `args` or
+  `error.reason == 'CODE_POINT'`, or catches `InternetTextError`.
 - Breaking: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   four `args`, `(message, constraint, bound, count)`, in place of 1.0.0's three, `(message,
   constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks

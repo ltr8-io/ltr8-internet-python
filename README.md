@@ -203,6 +203,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
+| `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
 `try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
