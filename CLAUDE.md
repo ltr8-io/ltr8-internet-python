@@ -99,7 +99,8 @@ and 3.14, whose Unicode is 15.1 and 16.0.
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
   another commit, fails the tests and is never skipped.
 - `LTR8_HUB_INTERNET` names another checkout of the hub to read the cases of, so that a change to
-  the suite is tried before the pin moves.
+  the suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
+  reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
 - `python scripts/measure.py` prints the time and the memory of the dearest texts, which the
   README's What a read costs states. No test holds a clock.
 
@@ -165,26 +166,56 @@ a package that names a direct reference.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 8,662 at the pin, all run, the 1,541 of
-  `octets` among them, and each text a format reads as octets is asked as its UTF-8 too. The count
-  of each file is asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). Each
-  is asked of the format of its options, by each read, the read that answers None, the one that
-  answers whether, a range of a larger text, the read of the text as given, a value function and a
-  refusal of the caller's, and of each write. A case is never changed to fit the port. The 15
-  cases of an option below 0 are run, and each is refused.
+- **Every case of the suite is asked, and passes**: 9,102 at the pin, of version 3 of the case
+  format, every one run and none skipped: the 1,541 of `octets`, the 121 of `lone_surrogates`, the
+  25 of `other_family_network`, the 20 of `PREFIX_OF_COMPOSITE`, the 358 of `write_options`, the
+  238 of `write_reasons` and the 167 of `count`. The suite's reader is `tests/hub/`, the same bytes
+  in every Python port, and `tests/hub_adapter.py` is this port's adapter of it, the one file that
+  names the library for it. The count of each file and each capability is asserted, and the
+  capabilities, the README's tables, its own sections and the spellings out of bounds are held to
+  the adapter's listing both ways (`test_hub_suite.py::test_the_suite_passes`). Each case is asked
+  of every read of the format of no option, of the standard format and of one made with the
+  reader's caller refusals, in each form of a text and of octets, of every write and every check,
+  and each figure of the run is the adapter's exactly, and held to a count of the case files
+  (`::test_the_figures_are_counted_from_the_cases`). Thirteen formats are the library's; `cidr4`
+  and `cidr6` are asked of `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`, `is_`
+  and `network_text`, `punycode` of `decode_punycode`, `try_decode_punycode` and
+  `encode_punycode`, and `uri-template-expansion` of `UriTemplate.expand`, each through a small
+  object of the adapter's that calls the function by its own name and takes no caller's refusal.
+  A case is never changed to fit the port. The 15 cases of an option below 0 are run, and each is
+  refused. A refusal is compared exactly, its kind, its reason or constraint, its index, its count
+  and its bound, of a read and of a write, and holds nothing of the caller's text, its
+  surroundings in a range, or its octets.
+- **The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
+  hold**, for an assessor to read against the hub's README. There are 16 such lines at the pin:
+  - ten sections of the README stated as asking a port nothing of their own, each with why: What
+    a refusal holds, The formats, A write, The length of a text, The reasons, The options, The
+    choices, The Unicode version, Disputed cases and The tools. Each rule they state is asked
+    through the cases, the reader's own holds or the README's tables, and no function of the
+    library is asked for them beyond the formats' reads and writes;
+  - `cidr4-network: write` and `cidr6-network: write`, 11 and 9 values declined: a value with host
+    bits, which an `IPv4Network` or `IPv6Network` cannot hold, and which `write_value` writes from
+    its parts;
+  - `mailbox: write`, `uri-reference: write`, `iri-reference: write` and `uri-template: write`, 199,
+    305, 345 and 313 values declined: a text that no reading of the format admits, under the widest
+    options, of which no `Mailbox`, `Iri` or `UriTemplate` can be made, since each is made by a
+    read alone. The value of each is its text, and `write_str` writes every such text.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
-  (`::test_a_suite_that_is_not_fetched_fails`,
-  `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer planted in a case
-  fails it, in each member a case can state
-  (`::test_finds_a_wrong_reason_and_a_wrong_index_in_every_format` and the tests after it).
-- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
-  `suite_reader.py` knows nothing of networks, so that another port can take it.
-- **No test is skipped** (`tests/conftest.py`,
-  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`).
+  (`test_hub_suite.py::test_a_checkout_at_another_commit_or_none_is_a_fault` and
+  `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
+  each table of the README planted, fails the reader alone by the hold it names
+  (`::test_each_plant_of_the_hub_fails_by_its_hold`,
+  `::test_each_table_of_the_readme_is_held_both_ways`). So does an answer planted in the library:
+  each entry point answered wrong, or left out, fails the first case that asks it
+  (`::test_each_entry_planted_wrong_fails`, `::test_each_entry_left_out_fails`).
+- **The suite's reader passes over nothing it does not know**: `tests/hub/test_reader.py` runs it
+  over a made-up library and hub (`tests/hub/made_up.py`), each of whose plants fails by the hold
+  that catches it. The reader knows nothing of networks, so that another port can take it.
+- **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
+  `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
   passed, always an `int` but for the four reasons that name no place
-  (`test_conformance_suite.py`, each file; `test_messages.py`).
+  (`test_hub_suite.py::test_the_suite_passes`; `test_messages.py`).
 - **A message is exactly one stated** for every reason and constraint, and quotes nothing
   (`test_messages.py::test_every_message_is_compared_whole`,
   `::test_every_constraint_message_is_compared_whole` for each of the 15 constraints, and

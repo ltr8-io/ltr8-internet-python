@@ -5,7 +5,8 @@ import re
 from pathlib import Path
 
 import ltr8.internet as library
-from tests import test_conformance_suite as suite
+from tests.hub.suite import ABSENT, open_hub
+from tests.hub_adapter import ADAPTER
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 
@@ -100,11 +101,32 @@ def test_every_removed_name_is_in_the_table_of_what_replaces_it() -> None:
 def test_the_conformance_figures_are_the_suites() -> None:
     # The prose as one line, which is wrapped.
     section = " ".join(README[README.index("## Conformance") : README.index("## Unicode")].split())
-    assert f"{suite.TOTAL:,} cases in {len(suite.FAMILIES)} files" in section
-    assert f"answers {suite.TOTAL - sum(suite.SKIPPED.values()):,}" in section
-    assert f"skips {sum(suite.SKIPPED.values()):,}" in section
-    assert f"the {suite.CAPABILITIES['octets']:,} cases of `octets`" in section
-    assert f"the {len(suite.BELOW_ZERO)} cases of an option below 0" in section
+    assert f"{ADAPTER.counts.run:,} cases of 41 files, written to version 3" in section
+    assert "The port lacks no capability, and runs every case: the 1,541 of octets" in section
+    assert "the 121 of a lone surrogate" in section
+    assert "the 25 that name a network of the other family" in section
+    assert "the 20 of a prefix of a list or a map" in section
+    assert "the 15 of an option below 0" in section
+    assert "the 1,232 that write a value, 358 of them under options and 238 refused" in section
+    assert "the 167 that state a count among them" in section
+    # The port declares nothing, so the reader skips nothing.
+    assert not ADAPTER.declared
+    assert not ADAPTER.counts.skipped
+    # Each figure is the hub's, at the pin: its table of the capabilities, and its cases.
+    hub = open_hub(ADAPTER)
+    table = (hub.root / "conformance" / "cases" / "README.md").read_text(encoding="utf-8")
+    for name, figure in (
+        ("octets", "1,541"),
+        ("lone_surrogates", "121"),
+        ("other_family_network", "25"),
+        ("PREFIX_OF_COMPOSITE", "20"),
+        ("write_options", "358"),
+        ("write_reasons", "238"),
+        ("count", "167"),
+    ):
+        assert f"| `{name}` | {figure} |" in table, name
+    assert sum(1 for case in hub.cases if case.value is not ABSENT) == 1_232
+    assert len(hub.families) == 41
 
 
 def test_the_limits_are_the_libraries() -> None:

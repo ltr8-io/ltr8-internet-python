@@ -383,16 +383,23 @@ first. A read of a range copies the range alone:
 
 ## Conformance
 
-The tests read the hub's conformance suite, at the commit `SUITE_PIN` names, and fail where it is
-not fetched. It holds 8,662 cases in 40 files. The library answers 8,662 and skips 0: it reads the
-1,541 cases of `octets`, it holds a lone surrogate, a prefix of a list, a text too long to write, an
-expansion of a lone surrogate and a network of the other family, so it runs those, and the 15
-cases of an option below 0, which Python's `int` holds. Each case is asked of the format of its
-options, by each read and the read that answers `None`, the one that answers whether, a range of a
-larger text, a read of the text as given, a value function and a refusal of the caller's, and of
-the format's writes, of the value, of its parts and of the text as given. Each text that a format
-reads as octets, and that holds no lone surrogate, is asked as its UTF-8 too, as `bytes`, a
-`bytearray` and a `memoryview`, and as a range of larger octets.
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 9,102
+cases of 41 files, written to version 3 of the case format. The port lacks no capability, and runs
+every case: the 1,541 of octets, the 121 of a lone surrogate, which a `str` holds, the 25 that name
+a network of the other family in an option, which the format refuses, the 20 of a prefix of a list
+or a map, the 15 of an option below 0, which Python's `int` holds, and the 1,232 that write a
+value, 358 of them under options and 238 refused. Every refusal for a length is held to its count
+and its bound, the 167 that state a count among them. Each case is asked of the format of its
+options, of `STANDARD` where it sets none and the format has one, and of one made with refusals of
+the reader's own, through every read: to the value, to what a value function is handed, to an
+EUI's `int`, and of the text as given; of the read that answers `None`, of the one that answers
+whether, of a range of a larger text, and of the text's UTF-8 as octets, but for a URI Template and
+Punycode, whose reads take a `str`; of the write of the text as given, and of every write and its
+check. A network that keeps its host bits is asked of `parse_ipv4_network`, `parse_ipv6_network`
+and their kin, Punycode of `decode_punycode`, `try_decode_punycode` and `encode_punycode`, and an
+expansion of `UriTemplate.expand`. The suite's reader is the one every Python port of the family
+copies, and a wrong answer planted in a copy of the cases, or in the library's refusals, is shown
+to fail it.
 
 ## Unicode
 
