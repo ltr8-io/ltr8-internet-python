@@ -867,6 +867,30 @@ def test_octets_to_write_are_read_through_their_buffer_alone() -> None:
             fmt.write(HostileBytes(octets[1:]))
 
 
+def test_an_eui_write_refuses_the_views_that_a_read_refuses() -> None:
+    # A view of wider items would be written in the host's byte order, and a view of no one run
+    # as its items: each is refused, as a read refuses it, and not written.
+    for fmt, count in ((EUI48, 6), (EUI64, 8)):
+        wider = memoryview(array("H", range(count // 2)))
+        strided = memoryview(bytes(range(2 * count)))[::2]
+        for view in (wider, strided):
+            for ask in (fmt.write, fmt.is_writable, fmt.read, fmt.try_read, fmt.is_valid):
+                with pytest.raises(TypeError, match=r"^the octets must be"):
+                    ask(view)
+        # A view of one-octet items, of any format and any number of dimensions, is its octets.
+        octets = bytes(range(count))
+        written = fmt.write(octets)
+        views: list[memoryview[Any]] = [
+            memoryview(octets).cast("b"),
+            memoryview(octets).cast("c"),
+            memoryview(octets).cast("B", (2, count // 2)),
+        ]
+        for view in views:
+            assert fmt.write(view) == written
+            assert fmt.is_writable(view)
+            assert fmt.read(written.encode()) == octets
+
+
 @pytest.mark.parametrize(
     "read",
     [

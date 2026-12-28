@@ -86,7 +86,13 @@ What it must change:
   in the same order, before any of the text is encoded. Each is a `ValueError` still.
 - A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
   is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
-  a write.
+  a write of a text.
+- Breaking: an EUI's `write` and `is_writable` take a `memoryview` as a read takes it. A view of
+  items wider than a byte, which 1.0.0's `eui48_text` and `eui64_text` wrote as the bytes of its
+  memory, in the host's byte order, and a view of no one run, which they wrote as its items, are
+  each a `TypeError`. Code that wrote such a view writes `bytes` of the octets meant, in the order
+  meant. A view of one-octet items, of any format or number of dimensions, is written as its
+  octets, as before.
 - Breaking: `encode_punycode` of a text that holds a lone surrogate raised a plain `ValueError` in
   1.0.0, of `args` `('the text holds a lone surrogate',)`, and raises an `InternetTextError`, of
   `args` `('the text holds a lone surrogate', 'CODE_POINT')`. Code that catches `ValueError` is

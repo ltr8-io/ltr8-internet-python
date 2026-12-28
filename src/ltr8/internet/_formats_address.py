@@ -48,7 +48,7 @@ from ._format import (
     set_fields,
 )
 from ._frozen import no_subclass, whole
-from ._octets import Octets
+from ._octets import Octets, byte_view, is_octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_eui, scan_ipv4, scan_ipv6, scan_network
 
 EuiWidth = Literal["eui48", "eui64"]
@@ -243,12 +243,16 @@ class EuiFormat(Format):
     # The writes.
 
     def _octets_of(self, octets: object) -> bytes | None:
-        if not isinstance(octets, bytes | bytearray | memoryview):
+        if not is_octets(octets):
             raise TypeError(f"the octets must be bytes, not {type(octets).__name__}")
         # The octets are read through their buffer, one view of bytes counted by ``nbytes``, and
-        # never by a subclass's ``__len__``, ``__iter__``, ``__getitem__`` or ``hex``.
-        with memoryview(octets) as view:
+        # never by a subclass's ``__len__``, ``__iter__``, ``__getitem__`` or ``hex``. The view is
+        # taken as a read takes it, so that a view of wider items or of no one run is refused.
+        view = byte_view(octets)  # type: ignore[arg-type]
+        try:
             return view.tobytes() if view.nbytes == self._count else None
+        finally:
+            view.release()
 
     def _number_of(self, bits: object) -> bytes | None:
         number = figure("bits", bits)
@@ -264,7 +268,8 @@ class EuiFormat(Format):
             Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
                 an ``InternetTextError`` of ``'EUI_WIDTH'``, where the octets are not of the
                 format's width.
-            TypeError: if ``octets`` is no ``bytes``, ``bytearray`` or ``memoryview``.
+            TypeError: if ``octets`` is no ``bytes``, ``bytearray`` or ``memoryview``, or is a
+                ``memoryview`` of items wider than a byte or of no one run, as a read refuses it.
         """
         held = self._octets_of(octets)
         if held is None:
@@ -272,7 +277,12 @@ class EuiFormat(Format):
         return _eui_text(held)
 
     def is_writable(self, octets: bytes | bytearray | memoryview, /) -> bool:
-        """Whether ``write`` writes the octets: whether they are of the format's width."""
+        """
+        Whether ``write`` writes the octets: whether they are of the format's width.
+
+        Raises:
+            TypeError: where ``write`` raises one.
+        """
         return self._octets_of(octets) is not None
 
     def write_int(self, bits: int, /) -> str:

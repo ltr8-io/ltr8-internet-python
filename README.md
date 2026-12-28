@@ -204,6 +204,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
 | `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
+| `eui48_text`, `eui64_text` of a `memoryview` of wider items, written in the host's byte order, or of no one run | a `TypeError` from `write` and `is_writable`, as from a read: code writes `bytes` of the octets meant |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
 `try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
@@ -232,8 +233,9 @@ a format refuses them; and `address_text`.
   format admits, as a lone surrogate is, and is refused where one would be, at its first octet. A
   length counts each such subpart as one code point. The range is decoded once, after its size
   is judged against a bound where the format has one, and the octet index of a refusal is found
-  only where a read refuses. `read_str` of octets answers the `str` they are. A `memoryview` of one-octet items of another format, or of more dimensions, is read as its
-  octets; one of wider items, or not one run, is a `TypeError`.
+  only where a read refuses. `read_str` of octets answers the `str` they are. A `memoryview` of
+  one-octet items of another format, or of more dimensions, is read as its octets; one of wider
+  items, or not one run, is a `TypeError`. An EUI's `write` takes a view as a read does.
 - **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
   `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values: a format's write refuses them as
   unwritable, and `address_text`, `network_text`, `HostPort` and the networks of a format's options
