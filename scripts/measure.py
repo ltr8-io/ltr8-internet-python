@@ -20,7 +20,10 @@ import ltr8.internet as lib
 # Budgets: microseconds per character of the text, and peak memory as a multiple of the text's own
 # size in octets. The host name's is the dearest: each character of a label that is not ASCII is
 # judged by the Unicode data of the host, and no limit of the library bounds a name's text.
-TIME_BUDGET_US = {"name": 15.0, "other": 2.0}
+# Octets that hold subparts are decoded once, by the host, and their budget is a tenth of a
+# microsecond an octet at most, with five times as much for a slow machine: a read that decoded a
+# subpart at a time took from 0.7 to 3.6.
+TIME_BUDGET_US = {"name": 15.0, "other": 2.0, "octets": 0.5}
 # A template keeps each distinct name as a str of its own, about 130 octets for two or three
 # characters of the text, so its dearest text is a list of distinct two-character names: 42.5 times.
 MEMORY_BUDGET = 48.0
@@ -121,6 +124,44 @@ def shapes(n: int) -> dict[str, tuple[str, Callable[[str], object], str]]:
             "a@" + "\u00fc." * pairs + "a",
             lib.MailboxFormat(allow_internationalized=True).read,
             "name",
+        ),
+        "octets: name u.u.u": (
+            "\u00fc." * pairs + "\u00fc",
+            lambda text: name_read(text.encode()),
+            "name",
+        ),
+        "octets: iri of subparts": (
+            "s:/" + "\u00ff" * min(n, 32000),
+            lambda text: iri(text.encode("latin-1")),
+            "other",
+        ),
+        "octets: iri ucschar": (
+            "s:/" + "\u00fc" * min(n, 32000),
+            lambda t: iri(t.encode()),
+            "other",
+        ),
+        # The octets that cost a read of octets most, five times the size of the rest: their own
+        # U+FFFD beside subparts, which a read that cannot tell the two apart decodes a subpart at
+        # a time, and runs of subparts before a fault at the end, whose index a refusal finds.
+        "octets: name, U+FFFD, subparts": (
+            "\xef\xbf\xbd" + "\xff" * (5 * n - 3),
+            lambda text: name_read(text.encode("latin-1")),
+            "octets",
+        ),
+        "octets: eui, alternating": (
+            "\xef\xbf\xbd\xff" * (5 * n // 4),
+            lambda text: lib.EuiFormat.STANDARD.read(text.encode("latin-1")),
+            "octets",
+        ),
+        "octets: network, late fault": (
+            "\xed\xa0\x80" * (5 * n // 3),
+            lambda text: lib.parse_ipv4_network(text.encode("latin-1")),
+            "octets",
+        ),
+        "octets: host-port, bracket": (
+            "[" + "\xff\xef\xbf\xbd" * (5 * n // 4),
+            lambda text: lib.HostPortFormat.STANDARD.read(text.encode("latin-1")),
+            "octets",
         ),
         "punycode: long": ("a" * n, lib.decode_punycode, "other"),
         "eui: long": ("0" * n, lib.EuiFormat.STANDARD.read, "other"),

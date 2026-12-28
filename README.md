@@ -20,8 +20,8 @@ Where the standard library has a type for a value, the library answers with it: 
 `ipaddress.IPv4Address` or `IPv6Address`, and a network an `IPv4Interface`, `IPv6Interface`,
 `IPv4Network` or `IPv6Network`. The standard library reads loosely, so the library reads the text
 itself, and builds the host's type from its octets. A host name, a reference, a mailbox, a template
-and a host with a port have no host type, and are the library's own. The text is a `str`, and no
-read takes `bytes`.
+and a host with a port have no host type, and are the library's own. A read takes a `str`, or its
+UTF-8 as `bytes`, a `bytearray` or a `memoryview`, but a template's, which takes a `str` alone.
 
 It is the Python port of the ltr8-internet project, whose hub is
 [ltr8-io/ltr8-internet](https://github.com/ltr8-io/ltr8-internet). Every port reads and refuses
@@ -80,6 +80,7 @@ assert not HostPortFormat(min_port=1024).is_valid("example.com:80")
 EUI = EuiFormat.STANDARD
 assert EUI.read("00:1A:2b:3c:4d:5e") == bytes.fromhex("001a2b3c4d5e")
 assert EUI.write(bytes.fromhex("001a2b3c4d5e")) == "00-1A-2B-3C-4D-5E"
+assert HostNameFormat.STANDARD.read("bücher.example".encode()) == name
 
 interface = parse_ipv4_network("10.1.2.3/8")  # keeps the host bits: an IPv4Interface
 assert str(interface) == "10.1.2.3/8"
@@ -124,13 +125,14 @@ except ValueError as error:
 ## The public surface
 
 Every public name is imported from `ltr8.internet`, and every module in it but `__init__` is
-private. A text, a value and a refusal's arguments are positional only, and each option is by
-keyword.
+private. Each public class names `ltr8.internet` as its module, a format's `ReadRefusal` and
+`WriteRefusal` among them: `ltr8.internet.IriFormat.ReadRefusal`. A text, a value and a
+refusal's arguments are positional only, and each option is by keyword.
 
 | What | Names |
 |---|---|
 | The formats | `Ipv4AddressFormat`, `Ipv6AddressFormat` (`within`, `excluding`); `Ipv4NetworkFormat`, `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`); `EuiFormat` (`width`, `'eui48'` or `'eui64'`); `HostNameFormat` (`allow_idn`); `HostFormat`; `HostPortFormat` (`allow_idn`, `allow_no_port`, `min_port`, `max_port`); `MailboxFormat` (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`); `IriFormat` (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `allow_relative`, `allow_fragment`); `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each also takes `read_refusal` and `write_refusal`, and has `STANDARD` |
-| A read | `fmt.read(text, /, pos=0, endpos=sys.maxsize)`, of the format's type; `read_str`, the text as given, judged; `read_value(text, value, /, pos, endpos)`, a value of the caller's from the parts; `try_read`, `try_read_str`, `try_read_value`, with `None` in place of a refusal; `is_valid`. An EUI's `read` answers `bytes`, and `read_int` and `try_read_int` its `int` |
+| A read | `fmt.read(text, /, pos=0, endpos=sys.maxsize)`, of the format's type, of a `str` or of octets, the type `Octets`, which `parse_ipv4_network` and `parse_ipv6_network` take too; `read_str`, the text as given, judged; `read_value(text, value, /, pos, endpos)`, a value of the caller's from the parts; `try_read`, `try_read_str`, `try_read_value`, with `None` in place of a refusal; `is_valid`. An EUI's `read` answers `bytes`, and `read_int` and `try_read_int` its `int` |
 | A write | `fmt.write(value, /)`, a `str`; `write_str(text, /)`, the caller's text as given; `write_value(...)` of the parts that `read_value` is handed, for an address, a network and an EUI; an EUI's `write_int`; each with `is_writable`, `is_writable_str`, `is_writable_value`, `is_writable_int` |
 | A refusal of the caller's own | each format's `ReadRefusal` and `WriteRefusal`, the methods each needs; the library's, `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` |
 | A network with its host bits | `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, which answer an `IPv4Interface` or `IPv6Interface`; `network_text`, which writes one |
@@ -142,7 +144,7 @@ keyword.
 | A reference | `Iri` (`scheme`, `userinfo`, `host`, `host_kind`, `port`, `path`, `query`, `fragment`, `is_relative`) |
 | A URI Template | `UriTemplate` (`level`, `variables`, `expand`) |
 | A mailbox | `Mailbox` (`local_part`, `domain`) |
-| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `PunycodeLimit`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, `InternetTextReason`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+| The types of a reason and a constraint | `AddressReason`, `NetworkReason`, `EuiReason`, `HostReason`, `PunycodeReason`, `PunycodeLimit`, `IriReason`, `MailboxReason`, `UriTemplateReason`, `ExpansionReason`, `HostPortReason`, `Constraint`, `InternetTextReason`, each a `Literal` of the codes. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm. `Octets`, the octets a read takes |
 | A refusal | `InternetError`, `InternetSyntaxError`, `InternetConstraintError`, and each type's `...SyntaxError` and `...ConstraintError`; the base of a type's two, `AddressParserError`, `NetworkParserError`, `HostParserError`, `HostPortParserError`, `IriParserError`, `MailboxParserError` and `UriTemplateParserError` (an EUI has none); `PunycodeError`, which a `PunycodeSyntaxError` or a `PunycodeLimitError` is; `UriTemplateExpansionError`; `InternetTextError`, a value that no text of the form spells |
 
 A format is immutable, hashable, equal to another of the same resolved options and the same
@@ -166,7 +168,8 @@ A `WriteRefusal` has the same methods, each handed the text written, then the fo
 `length(fmt, constraint, count, bound)` is handed no text. Its `unwritable(fmt, reason)`, of an
 `InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
 (`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
-network whose prefix length is past its family's width (`PREFIX_LENGTH`). The library's refusals
+network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` is no
+format's: `encode_punycode` raises it. The library's refusals
 raise a `...SyntaxError`, a `...ConstraintError` or an `InternetTextError`, and are named
 `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` of the format.
 
@@ -200,6 +203,10 @@ removed, and each type is read and written by its format. Each removed name has 
 | `parser.violation(value)` | `fmt.is_writable(value)`, and `fmt.write(value)`, which raises the refusal |
 | `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
+| `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
+| `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
+| `network_text` of a network whose prefix length is outside 0 to the family's width, which only a value set past its constructor holds: written, as `10.0.0.0/33` | a `ValueError` |
+| `eui48_text`, `eui64_text` of a `memoryview` of wider items, written in the host's byte order, or of no one run | a `TypeError` from `write` and `is_writable`, as from a read: code writes `bytes` of the octets meant |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
 `try_parse_` and `is_` forms, and `network_text`, which read and write a network's host bits where
@@ -223,6 +230,31 @@ a format refuses them; and `address_text`.
   function that answers `None` is a `TypeError`, since `None` is the answer of `try_read_value`.
 - **No class of the library is subclassed**, and a value (`HostName`, `Iri`, `Mailbox`,
   `UriTemplate`) is made by a read alone.
+- **Octets are read as their UTF-8, in place, and an index counts octets.** Each maximal subpart
+  of a sequence that is no UTF-8 (the Unicode Standard, section 3.9) reads as one character that no
+  format admits, as a lone surrogate is, and is refused where one would be, at its first octet. A
+  length counts each such subpart as one code point. The range is decoded once, after its size
+  is judged against a bound where the format has one, and the octet index of a refusal is found
+  only where a read refuses. `read_str` of octets answers the `str` they are. A `memoryview` of
+  one-octet items of another format, or of more dimensions, is read as its octets; one of wider
+  items, or not one run, is a `TypeError`. An EUI's `write` takes a view as a read does.
+- **A caller's object is told by its own type**, never by what its `__class__` claims, and is read
+  through the built-in type's own methods and buffer: a subclass of `str`, `bytes`, `bytearray` or
+  `int` is read as the plain value, and none of its own methods is asked, its `__buffer__` among
+  them. An `ipaddress` value is written by what it holds: its bits and zone are read from the host's
+  slots, and a network's or an interface's fields from the instance dict the host's class gives it,
+  by `dict`'s own items. A subclass's `__getattribute__`, properties, `__dict__`, `__eq__`,
+  `__hash__`, `__repr__` and `__str__` are never asked, nor the host's own `int()`, `scope_id`,
+  `prefixlen` and `max_prefixlen`, which look the slot up on the value. The bits and the prefix
+  length are read as plain `int`s, and a value that holds none, made past its constructor by
+  `object.__new__`, is a `TypeError`, as one that holds no `int` is. A `HostPort` compares and
+  hashes an address by its family and bits, and shows it as `IPv4Address('1.2.3.4')`, of its text.
+  The one exception is the host's: the view of a `bytearray` subclass is `bytearray`'s own, but the
+  host calls the subclass's `__release_buffer__` as the read releases it. What that raises goes to
+  `sys.unraisablehook`, the view is released all the same, and the read answers as it would have.
+- **A released `memoryview` is the host's `ValueError`**, `operation forbidden on released
+  memoryview object`, from a read, a quiet read, a check and a write alike: a caller's fault, as a
+  wrong type is, and no refusal of the library's. `try_read` and `is_valid` raise it.
 - **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
   `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values: a format's write refuses them as
   unwritable, and `address_text`, `network_text`, `HostPort` and the networks of a format's options
@@ -263,16 +295,22 @@ times it. Lengths are in code points of the text, a lone surrogate counting one 
 does, and are judged before any character is read. A standard's own limits stay in octets, as its
 RFC states them: a label's 63, a name's 253 and a local part's 64. A text past a length option is
 refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose `bound` is the
-length it was held to, an `int` of code points, and whose message states it, as `the text is longer
-than max_length, 8192 code points`. It is told from a malformed text by its class. Only the
-constraint errors of a reference, a URI Template and a mailbox carry `bound`, and it is `None` for
-every constraint of theirs but a length, a template's level among them. The other formats have no
-length constraint, and their constraint errors have no `bound`. A refusal holds nothing of the
-text.
+length it was held to, an `int` of code points, whose `count` is the length of the text, of the
+text read or the text a write would have written, and whose message states the bound, as `the text
+is longer than max_length, 8192 code points`. It is told from a malformed text by its class. Only
+the constraint errors of a reference, a URI Template and a mailbox carry `bound` and `count`, and
+each is `None` for every constraint of theirs but a length, a template's level among them. The
+other formats have no length constraint, and their constraint errors have neither. A refusal holds
+nothing of the text. A host name's 253 octets and a local part's 64 are syntax, refused with a
+reason and no index, and carry no count.
 
 A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
 `TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
 text written. It is no `PunycodeSyntaxError`, and `PunycodeError` is the base of both.
+`encode_punycode` judges a text in the hub's order: more than 256 code points, then a lone
+surrogate, before any of it is encoded, then a Punycode of more than 256. A lone surrogate has
+Punycode, but every read refuses the code point it decodes to, so it is not written: an
+`InternetTextError` of `CODE_POINT`.
 
 | Type | Default maximum | Upper bound | Judged by |
 |---|---|---|---|
@@ -328,6 +366,10 @@ ASCII is judged by the Unicode data of the host, and no limit of this library bo
 | Mailbox | an internationalized domain, read whole before `DOMAIN_TOO_LONG` | 2.1 microseconds | under 1 times the text |
 | `idna_character_violation` | one label of a joining letter, 50 transparent marks, a zero width non-joiner and 50 more, repeated | 1.8 microseconds | under 1 times the text |
 | `idna_character_violation` | one label of 80,000 characters of rule A.7 | 0.7 microseconds | under 1 times the text |
+| Host name, of octets | labels of non-ASCII letters, `u.u.u`, as UTF-8 | 1.7 microseconds | 3 times the text |
+| Reference, of octets | octets that are no UTF-8, each a maximal subpart | 0.01 microseconds | 2.5 times the text |
+| Host name, EUI, host and port, of octets | their own U+FFFD beside subparts, 100,000 octets | under 0.01 microseconds | 4 times the text |
+| Network, of octets | subparts to a fault at the end, whose index is found among the octets | 0.05 microseconds | 4 times the text |
 | Address, network, EUI, Punycode | a long text | under 0.1 microseconds | under 1 times the text |
 
 A template keeps each distinct name as a `str` of its own, so its memory is by the count of names:
@@ -342,14 +384,15 @@ first. A read of a range copies the range alone:
 ## Conformance
 
 The tests read the hub's conformance suite, at the commit `SUITE_PIN` names, and fail where it is
-not fetched. It holds 8,662 cases in 40 files. The library answers 7,121 and skips 1,541: the cases
-of `octets`, which are texts as octets, and a `str` library has no read of those. It holds a lone
-surrogate, a prefix of a list, a text too long to write, an expansion of a lone surrogate and a
-network of the other family, so it runs those, and the 15 cases of an option below 0, which Python's
-`int` holds. Each case is asked of the format of its options, by each read and the read that
-answers `None`, the one that answers whether, a range of a larger text, a read of the text as
-given, a value function and a refusal of the caller's, and of the format's writes, of the value, of
-its parts and of the text as given.
+not fetched. It holds 8,662 cases in 40 files. The library answers 8,662 and skips 0: it reads the
+1,541 cases of `octets`, it holds a lone surrogate, a prefix of a list, a text too long to write, an
+expansion of a lone surrogate and a network of the other family, so it runs those, and the 15
+cases of an option below 0, which Python's `int` holds. Each case is asked of the format of its
+options, by each read and the read that answers `None`, the one that answers whether, a range of a
+larger text, a read of the text as given, a value function and a refusal of the caller's, and of
+the format's writes, of the value, of its parts and of the text as given. Each text that a format
+reads as octets, and that holds no lone surrogate, is asked as its UTF-8 too, as `bytes`, a
+`bytearray` and a `memoryview`, and as a range of larger octets.
 
 ## Unicode
 
@@ -363,8 +406,12 @@ the tables of `ltr8-unicode-identifier` and by `unicodedata`:
 | 3.14 | 16.0 |
 | 3.15 | 17.0 |
 
-Two hosts of different versions part on a code point that is assigned between them. The library
-passes the suite on each of these, whose cases are the same from Unicode 6.0 to 15.1.
+The oldest version the library judges by is 15.0, of Python 3.12, the oldest it installs on. Two
+hosts of different versions part on a code point that is assigned between them, and on the few
+characters a version changed: U+1171E, which 16.0 made a spacing mark, and U+1B3A, U+1B3C and
+U+1B42, whose Bidi_Class 18.0 changed. The library passes the suite on each of these. The hub's
+suite states a floor of Unicode 6.3 and a ceiling of 15.1: every case answers alike in each version
+between them.
 
 ## Building
 
@@ -398,11 +445,7 @@ policy in full.
 ## Origin
 
 This port was written from the hub's documents, its conformance suite, and the text of the RFCs
-above, and from no other port's code. After its answers passed the suite they were set beside the
-Java, TypeScript and Rust ports' over 93,371 texts of the hub's formats, and over 2,223,878
-host names. The answers were the same, but for the code points that the hosts' Unicode versions
-assign differently, and four labels that the Rust port gives another Bidi class. Like every port
-of the project, it knows nothing of TSON and is useful without it.
+above. Like every port of the project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 

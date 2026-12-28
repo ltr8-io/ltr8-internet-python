@@ -6,9 +6,9 @@ under one set of options.
 
 from collections.abc import Callable
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any, ClassVar, Protocol, final
+from typing import Any, ClassVar, Protocol, cast, final
 
-from ._address import SCOPE, address_text, is_plain_address
+from ._address import address_text, is_plain_address, scope_of
 from ._errors import (
     Constraint,
     Fail,
@@ -33,9 +33,10 @@ from ._format import (
     refusals,
     set_fields,
 )
-from ._frozen import no_subclass
+from ._frozen import no_subclass, real
 from ._hostport import HostPort, check_port, host_port_error
 from ._name import Host, HostName, host_of
+from ._octets import Octets, range_text
 from ._scan_address import IPV4_WIDTH
 from ._scan_mailbox import HostAndPort, scan_host_port
 from ._scan_name import Name, scan_host, scan_host_name
@@ -82,7 +83,7 @@ class HostNameFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostNameFormat",
@@ -95,7 +96,7 @@ class HostNameFormat(Format):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostNameFormat",
@@ -168,7 +169,7 @@ class HostNameFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> HostName:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> HostName:
         """
         The host name that the text, or the range of it, is, held to the option.
 
@@ -179,13 +180,13 @@ class HostNameFormat(Format):
         """
         return HostName._make(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> HostName | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> HostName | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else HostName._make(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the name, handed by position its ``ascii``, each label an A-label,
@@ -200,21 +201,21 @@ class HostNameFormat(Format):
         return made(value(found.ascii, found.unicode))
 
     def try_read_value[T](
-        self, text: str, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else made(value(found.ascii, found.unicode))
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -222,7 +223,7 @@ class HostNameFormat(Format):
 
     @staticmethod
     def _text_of(name: object) -> str:
-        if not isinstance(name, HostName):
+        if not real(name, HostName):
             raise TypeError(f"a HostName is wanted, not a {type(name).__name__}")
         return name.unicode
 
@@ -280,13 +281,13 @@ def _host_value[T](
 
 def _host_text(host: object) -> str | None:
     """A host's text, an IPv6 address unbracketed, or None where it has a zone identifier."""
-    if isinstance(host, HostName):
+    if real(host, HostName):
         return host.unicode
     if not is_plain_address(host):
         raise TypeError(f"a host is wanted, not a {type(host).__name__}")
-    if isinstance(host, IPv6Address) and SCOPE(host) is not None:
+    if real(host, IPv6Address) and scope_of(host) is not None:
         return None
-    if isinstance(host, IPv4Address | IPv6Address):
+    if real(host, IPv4Address) or real(host, IPv6Address):
         return address_text(host)
     raise AssertionError("a plain address is of one of the two families")
 
@@ -322,7 +323,7 @@ class HostFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostFormat",
@@ -377,7 +378,7 @@ class HostFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> Host:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Host:
         """
         The host that the text, or the range of it, is.
 
@@ -388,14 +389,14 @@ class HostFormat(Format):
         """
         return host_of(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> Host | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Host | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else host_of(found)
 
     def read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         name: Callable[[str, str], T],
         ipv4: Callable[[int], T],
         ipv6: Callable[[int], T],
@@ -417,7 +418,7 @@ class HostFormat(Format):
 
     def try_read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         name: Callable[[str, str], T],
         ipv4: Callable[[int], T],
         ipv6: Callable[[int], T],
@@ -429,15 +430,15 @@ class HostFormat(Format):
         found = self._try(text, pos, endpos)
         return None if found is None else _host_value(found, name, ipv4, ipv6)
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -526,7 +527,7 @@ class HostPortFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostPortFormat",
@@ -539,7 +540,7 @@ class HostPortFormat(Format):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostPortFormat",
@@ -551,7 +552,7 @@ class HostPortFormat(Format):
 
         def bound(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "HostPortFormat",
@@ -676,7 +677,7 @@ class HostPortFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> HostPort:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> HostPort:
         """
         The host and port that the text, or the range of it, is, held to the options.
 
@@ -688,14 +689,14 @@ class HostPortFormat(Format):
         found: HostAndPort = self._read(text, pos, endpos)
         return HostPort(host_of(found.host), found.port)
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> HostPort | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> HostPort | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else HostPort(host_of(found.host), found.port)
 
     def read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         name: Callable[[str, str, int | None], T],
         ipv4: Callable[[int, int | None], T],
         ipv6: Callable[[int, int | None], T],
@@ -718,7 +719,7 @@ class HostPortFormat(Format):
 
     def try_read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         name: Callable[[str, str, int | None], T],
         ipv4: Callable[[int, int | None], T],
         ipv6: Callable[[int, int | None], T],
@@ -730,15 +731,15 @@ class HostPortFormat(Format):
         found = self._try(text, pos, endpos)
         return None if found is None else _host_value(found.host, name, ipv4, ipv6, found.port)
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -746,7 +747,7 @@ class HostPortFormat(Format):
 
     @staticmethod
     def _text_of(host_port: object) -> str:
-        if not isinstance(host_port, HostPort):
+        if not real(host_port, HostPort):
             raise TypeError(f"a HostPort is wanted, not a {type(host_port).__name__}")
         return str(host_port)
 
@@ -812,11 +813,16 @@ class _HostPortReadRefusal(LibraryReadRefusal):
         self, text: object, pos: int, endpos: int, fmt: object, reason: Any, index: Any, /
     ) -> Exception:
         cause = None
-        if reason in ("HOST", "HOST_TOO_LONG") and isinstance(text, str):
+        if reason in ("HOST", "HOST_TOO_LONG"):
             # The host's own reason is the scan's, read again from the range: the refusal is
             # handed the text, and holds nothing of it.
-            start, end = span(text, pos, endpos)
-            found = scan_host_port(part(text, start, end))
+            if issubclass(type(text), str):
+                plain = cast(str, text)
+                start, end = span(plain, pos, endpos)
+                piece: str | None = part(plain, start, end)
+            else:
+                piece = range_text(text, pos, endpos)
+            found = None if piece is None else scan_host_port(piece)
             if isinstance(found, Fail):
                 cause = found.cause
         return host_port_error(reason, index, cause)

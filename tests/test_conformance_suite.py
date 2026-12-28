@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from ltr8.unicode_units import code_point_length
+from ltr8.unicode_units import code_point_length, lone_surrogate_index
 
 from ltr8.internet import (
     AddressConstraintError,
@@ -147,12 +147,12 @@ CAPABILITIES = {
     "TOO_LONG": 8,
     "NOT_UNICODE": 5,
 }
-# The port reads a ``str`` alone, and a ``bytes`` text is a ``TypeError``: it lacks ``octets``. A
-# ``str`` holds a lone surrogate, so it asks those; its values hold every other value the suite
-# states, so it asks the cases of ``TOO_LONG``, ``PREFIX_OF_COMPOSITE``, ``NOT_UNICODE`` and a
-# network of the other family.
-DECLARED: frozenset[str] = frozenset({"octets"})
-SKIPPED = {"octets": 1_541}
+# The port reads octets as well as a ``str``, so it asks the cases of ``octets``. A ``str`` holds a
+# lone surrogate, so it asks those; its values hold every other value the suite states, so it asks
+# the cases of ``TOO_LONG``, ``PREFIX_OF_COMPOSITE``, ``NOT_UNICODE`` and a network of the other
+# family. It lacks nothing, and declares nothing.
+DECLARED: frozenset[str] = frozenset()
+SKIPPED: dict[str, int] = {}
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
 # them, and refuses each.
 BELOW_ZERO = {
@@ -627,6 +627,8 @@ _AFTER = f'";b=\U0001f600{LONE}/'
 
 # How many cases were asked the writer, for the test that counts them.
 WRITTEN: Counter[str] = Counter()
+# How many text cases were asked as their octets, for the test that counts them.
+ASKED_AS_OCTETS: set[str] = set()
 
 
 def host_value(host: Any) -> dict[str, Any]:
@@ -735,6 +737,8 @@ def judge(case: Case) -> list[str]:
         return ["options: the options make a parser"]
     if case.value is not None:
         return _judge_written_value(case)
+    if case.octets is not None:
+        return _asked("octets", _judge_octets, case, case.octets, _expected(case, 0))
     if case.text is None:
         raise AssertionError(f"{case.id} has no text")
     text = case.text
@@ -761,6 +765,84 @@ def judge(case: Case) -> list[str]:
         failures += _asked("value", _judge_value, case)
     if isinstance(case.outcome, Accepted):
         failures += _asked("written", _judge_accepted, case, case.outcome)
+    if case.format in OCTET_FORMATS and lone_surrogate_index(text) is None:
+        # Every text is asked as its UTF-8 too, its index then counting octets.
+        ASKED_AS_OCTETS.add(case.id)
+        failures += _asked("octets", _judge_octets, case, text.encode(), _in_octets(text, wanted))
+    return failures
+
+
+# The formats whose reads take octets: all but a template's and Punycode's.
+OCTET_FORMATS = (frozenset(_FORMATS) - {"uri-template"}) | {"cidr4", "cidr6"}
+# The octets either side of a range of octets: a character of two octets before, and one of four
+# and an octet that is no UTF-8 after, so that a read past the range is refused or misplaced.
+_BEFORE_OCTETS = _BEFORE.encode()
+_AFTER_OCTETS = '";b=\U0001f600'.encode() + b"\xff/"
+
+
+def _in_octets(text: str, wanted: tuple[object, ...]) -> tuple[object, ...]:
+    """An answer whose index counts code points of ``text``, with its index counting octets."""
+    if wanted[0] in ("refused", "limit") and isinstance(wanted[2], int):
+        return (*wanted[:2], len(text[: wanted[2]].encode()))
+    return wanted
+
+
+def _moved(wanted: tuple[object, ...], start: int) -> tuple[object, ...]:
+    if wanted[0] in ("refused", "limit") and isinstance(wanted[2], int):
+        return (*wanted[:2], wanted[2] + start)
+    return wanted
+
+
+def _judge_octets(case: Case, octets: bytes, wanted: tuple[object, ...]) -> list[str]:
+    """
+    The octets of a text, or the octets a case states: each read of them, as ``bytes``, a
+    ``bytearray`` and a ``memoryview``, and of their range in larger octets, answers as the case
+    says, an index counting octets; the text as given is their UTF-8; and a refusal of the
+    caller's is handed the very octets and their range.
+    """
+    failures: list[str] = []
+    larger = bytearray(_BEFORE_OCTETS + octets + _AFTER_OCTETS)
+    start = len(_BEFORE_OCTETS)
+    end = start + len(octets)
+    expected = _moved(wanted, start)
+    for name, read, attempt, valid in _reads(case):
+        for given in (octets, bytearray(octets), memoryview(octets)):
+            answer = _answer(case.format, read, given, 0, len(octets))  # type: ignore[arg-type]
+            if answer != wanted:
+                failures.append(f"octets: {name} of {type(given).__name__}: {answer}")
+        answer = _answer(case.format, read, larger, start, end)  # type: ignore[arg-type]
+        if answer != expected:
+            failures.append(f"octets: {name} of a range of larger octets: {answer}")
+        tried = _answer(case.format, attempt, octets, 0, len(octets), raising=False)  # type: ignore[arg-type]
+        if tried != (wanted if wanted[0] == "read" else ("read", None)):
+            failures.append(f"octets: the read of {name} that answers None: {tried}")
+        if valid(octets, 0, len(octets)) is not (wanted[0] == "read"):
+            failures.append(f"octets: is_valid of {name}")
+    if case.format not in _FORMATS:
+        return failures
+    fmt = format_of(case)
+    piece = fmt.try_read_str(larger, start, end)
+    if piece != (octets.decode() if wanted[0] == "read" else None):
+        failures.append(f"octets: try_read_str answered {piece!a}")
+    reading, writing = Recorder(), Recorder()
+    recording = format_of(case, read_refusal=reading, write_refusal=writing)
+    recording.try_read(larger, start, end)
+    recording.is_valid(larger, start, end)
+    recording.try_read_str(larger, start, end)
+    if reading.calls or writing.calls:
+        failures.append(f"octets: a quiet read called {reading.calls + writing.calls}")
+    if wanted[0] == "read":
+        return failures
+    try:
+        recording.read(larger, start, end)
+        failures.append("octets: the read answered octets refused")
+    except Recorded as error:
+        if error.handed[0] is not larger or error.handed[1:3] != (start, end):
+            failures.append(f"octets: {error.method} was handed other octets or another range")
+        count = code_point_length(larger, start, end)
+        answer = _recorded(Recorded(error.method, error.handed[3:]), recording, count)
+        if answer != _moved(wanted, start)[:3]:
+            failures.append(f"octets: the read's refusal was handed {answer}")
     return failures
 
 
@@ -1109,6 +1191,11 @@ def _answer(
     except InternetConstraintError as error:
         if type(error) is not constraint:
             return ("raised", f"{type(error).__name__} is no {constraint}")
+        if error.constraint in ("MIN_LENGTH", "MAX_LENGTH"):
+            # A length's refusal carries the count of the range beside its bound.
+            count = code_point_length(text, pos, endpos)
+            if getattr(error, "count", None) != count:
+                return ("raised", f"a count of {getattr(error, 'count', None)}, not {count}")
         return ("broken", error.constraint)
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return ("raised", repr(error))
@@ -1225,11 +1312,18 @@ def test_asks_every_case_there_is() -> None:
     assert marked.keys() >= DECLARED
     # The cases that mark a capability the port lacks are skipped, and no others.
     assert report.skipped == Counter(SKIPPED)
-    skipped = sum(1 for case in cases if case.capabilities & DECLARED)
-    assert skipped == 1_541
-    assert report.run == TOTAL - skipped == 7_121
+    assert not any(case.capabilities & DECLARED for case in cases)
+    assert report.run == TOTAL == 8_662
     assert report.passed == report.run
-    assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)
+    # Every case of octets is run, and every text case is asked as its octets too.
+    assert sum("octets" in case.capabilities for case in cases) == 1_541
+    assert {
+        case.id
+        for case in cases
+        if case.text is not None
+        and case.format in OCTET_FORMATS
+        and lone_surrogate_index(case.text) is None
+    } == ASKED_AS_OCTETS
     # The 15 cases of an option below 0 are run, and each is refused, as cases and not skips.
     below = [
         case
@@ -1359,6 +1453,10 @@ def _kind(kind: type, fmt: str, *, options: bool | None = None) -> Callable[[Cas
     return select
 
 
+# The labels of a read's failure: of a text, and of octets, which a case of octets is asked alone.
+READS = ("read:", "octets:")
+
+
 def test_finds_a_wrong_reason_and_a_wrong_index_in_every_format() -> None:
     for fmt, form in FORMATS.items():
         if not form.reads:
@@ -1368,13 +1466,13 @@ def test_finds_a_wrong_reason_and_a_wrong_index_in_every_format() -> None:
             assert isinstance(case.outcome, Refused)
             other = names[(names.index(case.outcome.reason) + 1) % len(names)]
             wrong = replace(case, outcome=Refused(other, case.outcome.index))
-            assert any(line.startswith("read:") for line in _fails(case, wrong))
+            assert any(line.startswith(READS) for line in _fails(case, wrong))
             index = case.outcome.index
             if index is not None:
                 wrong = replace(case, outcome=Refused(case.outcome.reason, index + 1))
-                assert any(line.startswith("read:") for line in _fails(case, wrong))
+                assert any(line.startswith(READS) for line in _fails(case, wrong))
                 wrong = replace(case, outcome=Refused(case.outcome.reason, None))
-                assert any(line.startswith("read:") for line in _fails(case, wrong))
+                assert any(line.startswith(READS) for line in _fails(case, wrong))
 
 
 def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal() -> None:
@@ -1384,11 +1482,11 @@ def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal() -> None:
         for case in _first_and_last(_kind(Accepted, fmt)):
             wrong = replace(case, outcome=Refused(sorted(form.reasons)[0], 0))
             lines = _fails(case, wrong)
-            assert any(line.startswith(("read:", "try:", "valid:")) for line in lines)
+            assert any(line.startswith((*READS, "try:", "valid:")) for line in lines)
         for case in _first_and_last(_kind(Refused, fmt)):
             assert isinstance(case.outcome, Refused)
             wrong = replace(case, outcome=Accepted(_a_value(fmt), "x"))
-            assert any(line.startswith("read:") for line in _fails(case, wrong))
+            assert any(line.startswith(READS) for line in _fails(case, wrong))
 
 
 def _a_value(fmt: str) -> Any:

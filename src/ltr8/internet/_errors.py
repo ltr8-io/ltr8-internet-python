@@ -94,7 +94,9 @@ HostPortReason: TypeAlias = Literal[
     "PORT_RANGE",
 ]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
-InternetTextReason: TypeAlias = Literal["SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH"]
+InternetTextReason: TypeAlias = Literal[
+    "SCOPED_ADDRESS", "EUI_WIDTH", "PREFIX_LENGTH", "CODE_POINT"
+]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "ZERO_HOST_BITS",
@@ -249,21 +251,35 @@ class InternetConstraintError(InternetError):
 
 class _LengthBoundedConstraintError(InternetConstraintError):
     """
-    A constraint error of a format that holds a text to a length: it carries ``bound``.
+    A constraint error of a format that holds a text to a length: it carries ``bound`` and
+    ``count``.
 
     Attributes:
         bound: The figure the text's length was held to, in code points, an ``int``, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
             bound and nothing of the text.
+        count: The text's length, in code points, an ``int``, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the text read, or of the text a write would have written. A
+            maximal subpart of octets that are no UTF-8 counts one. ``None`` for every other
+            constraint. It is a count and nothing of the text.
     """
 
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
         super().__init__(message, constraint)
-        # The bound is an argument too, so that the error pickles and copies as any exception does.
-        self.args = (message, constraint, bound)
+        # The figures are arguments too, so that the error pickles and copies as any exception
+        # does.
+        self.args = (message, constraint, bound, count)
         self.bound = bound
+        self.count = count
 
 
 class AddressConstraintError(InternetConstraintError, AddressParserError):
@@ -409,11 +425,12 @@ class InternetTextError(ValueError):
     """
     Raised by a write of a value that no text of the form spells, by default: an IPv6 address with
     a zone identifier, an EUI of another width than the format's, or a prefix length outside 0 to
-    the width of the family. It holds nothing of the value, and no index, and is no
+    the width of the family; and by ``encode_punycode`` of a text holding a lone surrogate, whose
+    Punycode every read refuses. It holds nothing of the value, and no index, and is no
     ``InternetError``: the value was never read.
 
     Attributes:
-        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'`` or ``'PREFIX_LENGTH'``.
+        reason: ``'SCOPED_ADDRESS'``, ``'EUI_WIDTH'``, ``'PREFIX_LENGTH'`` or ``'CODE_POINT'``.
     """
 
     reason: InternetTextReason
@@ -619,17 +636,18 @@ def message_of(kind: type, reason: str, index: int | None) -> str:
 
 
 def constraint_of[E: InternetConstraintError](
-    kind: type[E], name: Constraint, limit: int | None = None
+    kind: type[E], name: Constraint, limit: int | None = None, count: int | None = None
 ) -> E:
     """
     The refusal of a text or a value by an option or a rule, raised where it is made. A length's
     message states the bound that was broken, the caller's own or the default, and a format that
-    holds a length carries it as ``bound``.
+    holds a length carries it as ``bound``, and the text's length as ``count``.
     """
     message = _CONSTRAINTS[name].format(limit)
     if issubclass(kind, _LengthBoundedConstraintError):
-        bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
-        return kind(message, name, bound)
+        if name in ("MIN_LENGTH", "MAX_LENGTH"):
+            return kind(message, name, limit, count)
+        return kind(message, name)
     return kind(message, name)
 
 
@@ -655,6 +673,7 @@ _TEXT: Mapping[str, str] = _table(
         "the form holds",
         "EUI_WIDTH": "the value is an EUI of another width than the format's",
         "PREFIX_LENGTH": "the prefix length is outside 0 to the width of the family's address",
+        "CODE_POINT": "the text holds a lone surrogate",
     }
 )
 

@@ -6,9 +6,10 @@ Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
+| `_octets.py` | A text given as octets: the view of them, their range, and the text they read as, decoded once, each maximal subpart of a sequence that is no UTF-8 one lone surrogate; and the octet index of a code point of it, which a refusal alone asks |
 | `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
-| `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options |
+| `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options, and `real`, which tells a caller's object by its own type |
 | `_format.py` | What every format shares: its reads and writes over a scan and a judgement, the faults a scan answers, the library's two refusals, equality, `repr` and pickle |
 | `_formats_address.py`, `_formats_host.py`, `_formats_text.py` | The eleven formats: of an address, a network and an EUI; of a host name, a host and a host and port; of a mailbox, a reference and a template |
 | `_scan_address.py` | The scans of an IPv4 or IPv6 address, a network and an EUI |
@@ -26,9 +27,9 @@ Every module but `__init__.py` is private:
 (`tests/test_library.py::test_where_ipaddress_takes_what_the_standard_refuses`). A network that
 holds host bits is an `IPv4Interface` or `IPv6Interface`, since no `IPv4Network` holds
 `10.0.0.1/8`; a network format, which asks for none, answers a `IPv4Network` or `IPv6Network`. A
-host name, a reference, a mailbox, a template and a host with a port are the library's own. The
-text is a `str`, and no read takes `bytes`. The port judges a character against ASCII's, and never
-by `\d`, `str.isdigit`, `int` or `$`.
+host name, a reference, a mailbox, a template and a host with a port are the library's own. A
+read takes a `str` or its UTF-8 as octets, but a template's, which takes a `str` alone. The port
+judges a character against ASCII's, and never by `\d`, `str.isdigit`, `int` or `$`.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -43,7 +44,7 @@ the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets` alone, and 1,541 cases are skipped;
+  port lacks. This port lacks none, and no case is skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -164,9 +165,10 @@ a package that names a direct reference.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 8,662 at the pin, of which 7,121 are run and
-  1,541 skipped, all of `octets`. The count of each file is asserted
-  (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`). Each
+- **Every case of the suite is asked, and passes**: 8,662 at the pin, all run, the 1,541 of
+  `octets` among them, and each text a format reads as octets is asked as its UTF-8 too. The count
+  of each file is asserted (`test_conformance_suite.py::test_answers_every_case` and
+  `::test_asks_every_case_there_is`). Each
   is asked of the format of its options, by each read, the read that answers None, the one that
   answers whether, a range of a larger text, the read of the text as given, a value function and a
   refusal of the caller's, and of each write. A case is never changed to fit the port. The 15
@@ -201,7 +203,9 @@ broken.
   local part's 64 of UTF-8, which `ltr8-unicode-units` counts. Punycode's 256 is the library's own
   and counts code points
   (`::test_a_local_part_is_of_64_octets_whatever_its_characters_are`,
-  `::test_punycode_is_of_256_code_points_at_one_under_and_one_over`).
+  `::test_punycode_is_of_256_code_points_at_one_under_and_one_over`). A write of Punycode refuses
+  in the hub's order, and a lone surrogate as an `InternetTextError` of `CODE_POINT`
+  (`::test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_punycode`).
 - **A label past 63 characters is refused before any character of it is judged**, and a name past
   253 octets keeps no label
   (`::test_a_label_past_63_is_refused_before_any_character_of_it_is_judged`,
@@ -227,20 +231,57 @@ broken.
   (`test_format.py::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why`,
   `::test_a_write_refusal_is_handed_text_and_never_the_value`). Each protocol names what the formats
   hand (`::test_the_protocols_name_what_the_formats_hand_and_the_library_holds_them`).
-- **A quiet read and the checks call no refusal and make no exception**, caught or not, as
-  `sys.monitoring` sees
+- **A quiet read and the checks call no refusal and make no exception**, caught or not, in any
+  frame, `ltr8-unicode-units`' and `contextlib`'s among them, as `sys.monitoring` sees
   (`::test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception`), and nor do the
-  quiet reads of the network statics and of Punycode. A search in `src/` that can stop early is a
-  loop and no generator, which is closed by an exception.
+  quiet reads of the network statics and of Punycode. A quiet read of octets calls no library,
+  and finds no index among the octets. A search in `src/` that can stop early is a loop and no
+  generator, which is closed by an exception.
 - **A write answers a text that the format reads back, and writes no text it refuses**
   (`::test_a_write_answers_the_text_it_reads_back_and_writes_no_text_it_refuses`). A value function
   that answers None is a `TypeError`
   (`::test_a_value_function_that_answers_none_is_a_type_error`).
-- **A `str` subclass is read by `str`'s own methods, and octets are no text**
-  (`::test_a_str_subclass_is_read_by_its_own_text`, `::test_octets_are_no_text`). No method of a
-  `str` subclass is asked by a read, a write or a check, and octets to write are read through their
-  buffer (`::test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check`,
+- **A `str` subclass is read by `str`'s own methods, and octets are read in place, each maximal
+  subpart one code point** (`::test_a_str_subclass_is_read_by_its_own_text`,
+  `::test_octets_are_read_in_place_and_their_index_counts_octets`,
+  `::test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does`,
+  `::test_a_bytearray_read_is_released_and_may_be_resized`,
+  `::test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets`). No method of
+  a `str` subclass is asked by a read, a write or a check, and octets to write are read through
+  their buffer (`::test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check`,
   `::test_octets_to_write_are_read_through_their_buffer_alone`).
+- **Octets are read in linear time**: the range is decoded once, and a read of 100,000 octets of
+  the dearest kinds makes as many calls as one of 1,000, none of them into `ltr8-unicode-units`
+  but a length's count (`::test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000`);
+  `scripts/measure.py` times the same octets.
+- **A length refusal carries the count beside the bound**, of the text read or written
+  (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
+- **A caller's object is told by its own type**, by `real` or `issubclass(type(x), ...)`, and
+  never by `isinstance`, which believes `__class__`; each `__eq__` tells the other by
+  `type(other) is`
+  (`::test_a_type_is_told_by_the_objects_own_type_and_not_by_its_claim`,
+  `::test_an_object_of_one_type_that_claims_another_is_taken_as_what_it_is`,
+  `::test_a_value_and_a_format_are_unequal_to_an_object_that_claims_their_class`). Octets of a
+  subclass are read through the built-in type's buffer, and a `bytearray` subclass's
+  `__release_buffer__` is the host's one call of its own
+  (`::test_a_subclass_of_octets_is_read_through_the_built_in_buffer_and_released_by_the_host`);
+  a released `memoryview` is the host's `ValueError`
+  (`::test_a_released_memoryview_is_the_hosts_value_error_from_every_read_and_write`).
+- **A host value is read by what it holds**: an address's bits and zone by the member descriptors
+  of the host's class, and a network's or an interface's fields from the instance dict that the
+  `__dict__` descriptor of the host's class gives, walked by `dict.items` for a plain `str` key.
+  No attribute of the value is looked up, and no property or method of the host's that looks one
+  up is called: `int()`, `scope_id`, `prefixlen`, `network_address`, `network`, `max_prefixlen`,
+  `==`, `hash` and `repr` of the value are not
+  (`::test_a_host_value_is_written_by_what_it_holds_and_none_of_its_own_is_asked`,
+  `::test_a_host_values_instance_dict_is_read_by_dicts_own_items`).
+- **The bits and the prefix length a host's address or network holds are read as plain `int`s**,
+  by `int.__index__`, so that no method of a caller's subclass of `int` is asked, and a slot
+  outside the family's range is a `ValueError`
+  (`::test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints`). A value
+  that holds no slot is a `TypeError` with no context
+  (`::test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context`), and a `HostPort`
+  tells its host by its own type (`::test_a_host_and_port_tells_its_host_by_its_own_type`).
 - **A named option is judged as a plain `str`, and held as one**, so that a subclass's `__eq__` and
   `__hash__` are never asked (`::test_a_named_option_is_judged_as_a_plain_str_and_held_as_one`).
   A boolean option of `None` is unset, as in 1.0.0
@@ -256,6 +297,9 @@ broken.
   exactly** (`::test_every_hint_resolves`, `::test_the_surface_is_what_all_names`,
   `::test_each_public_class_has_exactly_its_public_members`). The types of the reasons, of the
   constraints and of a host are public.
+- **Every public class names `ltr8.internet` as its module**, a format's `ReadRefusal` and
+  `WriteRefusal` among them, and the package and its `__qualname__` find it
+  (`::test_every_public_class_names_the_package_and_is_found_by_its_name`).
 - **A property of every code point is RFC 5892's by the host's Unicode**
   (`::test_every_code_point_has_the_property_of_the_hosts_unicode`).
 - **Template expansion is section 3.2.1's, and unbounded**

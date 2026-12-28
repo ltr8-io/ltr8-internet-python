@@ -5,9 +5,9 @@ port; its patch is this port's own.
 
 ## Unreleased
 
-The parsers become formats, each of which reads its type and writes it, as the Java port's `main`
-has them for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names. Every answer of
-a read of a `str` is the answer 1.0.0 gave.
+The parsers become formats, each of which reads its type and writes it
+(ltr8-io/ltr8-io-standards#99). Against 1.0.0 it removes released names. Every answer of a read of
+a `str` is the answer 1.0.0 gave, but the count a length refusal now carries.
 
 What a caller of 1.0.0 loses:
 
@@ -48,12 +48,30 @@ What it gains:
   `length` are `bound`, of a network's prefix, a port and a template's level, handed the figure and
   its bound, `host_bits`, of a network's host bits, handed its prefix length, and a write's
   `unwritable`, handed the reason alone. A reference's `constraint` is handed the index past its
-  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own.
+  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol
+  names the package as its module, as every public class does: its `repr`, a signature and a type
+  checker's message spell it `ltr8.internet.IriFormat.ReadRefusal`, and a pickle finds it there.
 - `InternetTextError`, a `ValueError` and no `InternetError`, with a `reason` of its own,
   `InternetTextReason`: what a write raises by default for a value that no text of the form
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
   the format's (`'EUI_WIDTH'`), and a network's parts whose prefix length is past the family's width
-  (`'PREFIX_LENGTH'`).
+  (`'PREFIX_LENGTH'`); and what `encode_punycode` raises for a text that holds a lone surrogate
+  (`'CODE_POINT'`), whose Punycode every read refuses, the hub's writer's reason of that name.
+- A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
+  `memoryview` of bytes, read in place, its index counting octets, in every format but
+  `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`
+  and `is_` forms. Each maximal subpart of a sequence that is no UTF-8 (the Unicode Standard,
+  section 3.9) is read as a character that no format admits, as a lone surrogate is, refused where
+  one would be, at its first octet, and counts one code point in a length. `read_str` of octets
+  answers the `str` they are. The type `Octets` names the three. A read of octets is linear in
+  them: the range is decoded once, and a refusal's index is found among the octets only where a
+  read refuses, never by a quiet read. The suite's 1,541 cases of `octets` are now run, and none is
+  skipped.
+- A length refusal carries the count of the text beside the bound, by the owner's rule for every
+  library: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
+  `count`, the code points of the text read, or of the text a write would have written, for
+  `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. Its `args` are below,
+  under what a caller must change.
 
 What it must change:
 
@@ -65,7 +83,57 @@ What it must change:
   `TypeError`: a format writes a network, and `network_text` an interface.
 - A write of an EUI of another width, a `ValueError` of `eui48_text`, is an `InternetTextError` of
   `EUI_WIDTH`, and a write of an address with a zone identifier, a `ValueError` of `address_text`,
-  is one of `SCOPED_ADDRESS`. Both are `ValueError`s still.
+  is one of `SCOPED_ADDRESS`. `encode_punycode` of a text of 256 code points or fewer that holds
+  a lone surrogate, a plain `ValueError` in 1.0.0, raises an `InternetTextError` of `CODE_POINT`,
+  in the same order, before any of the text is encoded. Each is a `ValueError` still.
+- A read of octets, a `TypeError` in 1.0.0, is read. A `memoryview` of items wider than a byte
+  is still a `TypeError`, and so is octets given to a template's read, to `decode_punycode` and to
+  a write of a text.
+- Breaking: an EUI's `write` and `is_writable` take a `memoryview` as a read takes it. A view of
+  items wider than a byte, which 1.0.0's `eui48_text` and `eui64_text` wrote as the bytes of its
+  memory, in the host's byte order, and a view of no one run, which they wrote as its items, are
+  each a `TypeError`. Code that wrote such a view writes `bytes` of the octets meant, in the order
+  meant. A view of one-octet items, of any format or number of dimensions, is written as its
+  octets, as before.
+- Breaking: `encode_punycode` of a text that holds a lone surrogate raised a plain `ValueError` in
+  1.0.0, of `args` `('the text holds a lone surrogate',)`, and raises an `InternetTextError`, of
+  `args` `('the text holds a lone surrogate', 'CODE_POINT')`. Code that catches `ValueError` is
+  unchanged. Code that unpacks one, `(message,) = error.args`, reads `error.args[0]`, and code
+  that matches the `args` whole, or `type(error) is ValueError`, matches the new `args` or
+  `error.reason == 'CODE_POINT'`, or catches `InternetTextError`.
+- Breaking: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
+  four `args`, `(message, constraint, bound, count)`, in place of 1.0.0's three, `(message,
+  constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
+  four, or reads `error.constraint`, `error.bound` and `error.count`. The other constraint errors'
+  `args` are 1.0.0's two.
+- A caller's object is told by its own type, and never by its `__class__`: one that claims a `str`,
+  octets, an `int`, an `ipaddress` value or a value of the library's, and is none, is a
+  `TypeError` from every read, write, option and function, and is unequal to every value and
+  format. A subclass of `bytes` or `bytearray` is read through the built-in type's buffer, and its
+  own `__buffer__` is never asked, where 1.0.0's `eui48_text` and `eui64_text` asked it. A
+  released `memoryview` is the host's `ValueError` from every read, quiet read, check and write.
+- A write of an address or a network, `address_text`, `network_text` and `HostPort` read the bits
+  and the prefix length that the host's value holds as plain `int`s, and ask no method of a
+  caller's subclass of `int` that the value was made of. Bits outside the family's range are a
+  `ValueError`, as in 1.0.0. A value that holds no bits, no prefix length, no address or no
+  network, as one made by `object.__new__`, is a `TypeError`, where 1.0.0 raised the host's
+  `AttributeError`.
+- A write of an address or a network, `address_text`, `network_text`, `HostPort` and a network
+  given to `within` or `excluding` write and judge an `ipaddress` value by what it holds: its bits
+  and zone are read from the host's slots, and a network's or an interface's fields from its
+  instance dict. 1.0.0 read them through the value's attributes and the host's properties, so a
+  caller's subclass whose `__getattribute__`, properties or methods answered otherwise was written
+  as it answered. An honest value is written as in 1.0.0.
+- A `HostPort` compares and hashes an address by its family and its bits, and asks nothing of a
+  caller's subclass, as 1.0.0's asked its `__eq__` and `__hash__`. Its `repr` shows an address as
+  its family's type of the library's text, `IPv4Address('1.2.3.4')`, where 1.0.0 showed the
+  address's own `repr`: an IPv4-mapped IPv6 address is shown in its dotted form on every Python.
+- Breaking: a network's prefix length outside 0 to the family's width, which 1.0.0's
+  `network_text` wrote, as `10.0.0.0/33` or `10.0.0.0/-1`, is a `ValueError`. Only a value set
+  past its constructor holds one: no `IPv4Network` or `IPv6Network` the host makes does.
+- `HostPort` judges an address when it is made, as its text is written: bits out of range, or no
+  bits, are refused then, where 1.0.0 refused an IPv4 address's only when the host and port was
+  written. A zone is refused when it is made, as in 1.0.0.
 - The `repr` of a value that 1.0.0 showed as its `parse` names the format's read in its place:
   `HostNameFormat.STANDARD.read('a.b')` for `HostName.parse('a.b')`, and the same of a `Mailbox`,
   a `UriTemplate` and the host of a `HostPort`. It evaluates to an equal value wherever 1.0.0's
@@ -74,7 +142,8 @@ What it must change:
 `parse_ipv4_network`, `parse_ipv6_network`, their `try_parse_` and `is_` forms, `network_text` and
 `address_text` are kept, since no format's call equals them: they read and write a network's host
 bits, which a format refuses. The values, the Punycode and `idna_` functions, the refusals and
-their reasons and constraints are unchanged, but for the `repr` above. A boolean option of `None`
+their reasons and constraints are unchanged, but for the `repr` above and `encode_punycode`'s
+refusal of a lone surrogate. A boolean option of `None`
 is unset, as in 1.0.0.
 
 ## 1.0.0 - 2026-12-17

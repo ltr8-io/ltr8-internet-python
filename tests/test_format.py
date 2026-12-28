@@ -527,15 +527,17 @@ def test_bits_outside_the_family_are_a_value_error_and_no_refusal() -> None:
 
 @contextmanager
 def no_exception_in_the_library() -> Iterator[list[str]]:
-    """Counts each exception raised in a frame of the library, caught or not."""
+    """
+    Counts each exception raised in any frame, caught or not: the library's, those of
+    ltr8-unicode-units and of the host's modules, such as ``contextlib``, that a read might call.
+    """
     raised: list[str] = []
     monitoring = sys.monitoring
     tool = monitoring.DEBUGGER_ID
     monitoring.use_tool_id(tool, "test")
 
     def on_raise(code: Any, offset: int, exception: BaseException) -> None:
-        if "ltr8/internet" in code.co_filename.replace("\\", "/"):
-            raised.append(f"{code.co_name}: {exception!r}")
+        raised.append(f"{code.co_filename}:{code.co_name}: {exception!r}")
 
     monitoring.register_callback(tool, monitoring.events.RAISE, on_raise)
     monitoring.set_events(tool, monitoring.events.RAISE)
@@ -577,6 +579,25 @@ QUIET_TEXTS = [
 ]
 
 
+# Octets that are no UTF-8 in each way, and the UTF-8 of each text above that has one.
+QUIET_OCTETS = [
+    b"\xff",
+    b"a\xe2\x82",
+    b"\xed\xa0\x80.b",
+    b"\xc0\xaf@b",
+    b"1.2.3.\x80",
+    b"[::1\xf4\x90\x80\x80]",
+    b"a" * 9000 + b"\xbf",
+    b"http://h/\xf0\x9f\x98",
+    # The octets' own U+FFFD beside ill-formed ones.
+    b"\xef\xbf\xbd\xff",
+    b"a\xef\xbf\xbd.\xe2\x82b",
+    b"1.2.3.4/\xef\xbf\xbd\xed\xa0\x80",
+    b"\xef\xbf\xbd" + b"\xff" * 300,
+    *(text.encode() for text in QUIET_TEXTS if "\ud800" not in text),
+]
+
+
 def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> None:
     made = [
         recorded(kind, **options)
@@ -603,10 +624,21 @@ def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> 
                 fmt.is_valid(text)
                 fmt.is_writable_str(text)
                 fmt.try_read(text, 1, 3)
+            if isinstance(fmt, UriTemplateFormat):
+                continue
+            for octets in QUIET_OCTETS:
+                for given in (octets, bytearray(octets), memoryview(octets)):
+                    fmt.try_read(given)
+                    fmt.try_read_str(given)
+                    fmt.is_valid(given)
+                    fmt.try_read(given, 1, 5)
         for text in [*QUIET_TEXTS, "10.0.0.1/8", "::1/129", "bcher-kva", "a" * 300, "99999999b"]:
             library.try_parse_ipv4_network(text)
             library.is_ipv6_network(text)
             library.try_decode_punycode(text)
+        for octets in QUIET_OCTETS:
+            library.try_parse_ipv4_network(octets)
+            library.is_ipv6_network(bytearray(octets))
     assert raised == []
     for _, reading, writing in made:
         assert reading.calls == writing.calls == []

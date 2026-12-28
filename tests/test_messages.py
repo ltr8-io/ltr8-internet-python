@@ -241,6 +241,7 @@ def test_every_message_is_compared_whole() -> None:
             case.capabilities & DECLARED
             or not isinstance(case.outcome, Refused)
             or case.value is not None
+            or case.text is None
             or case.options
             or case.format not in _PLAIN | _FORMATS
             or key not in MESSAGES
@@ -340,11 +341,15 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
     assert str(error) == message
     # A format that holds a text to a length carries the figure; the rest carry none.
     if name in ("MIN_LENGTH", "MAX_LENGTH"):
-        assert error.args == (message, name, int(message.split(" code points")[0].split()[-1]))
-        assert error.bound == error.args[2]  # type: ignore[attr-defined]
+        bound = int(message.split(" code points")[0].split()[-1])
+        count = error.count  # type: ignore[attr-defined]
+        assert error.args == (message, name, bound, count)
+        assert error.bound == bound  # type: ignore[attr-defined]
+        assert count < bound if name == "MIN_LENGTH" else count > bound
     elif hasattr(error, "bound"):
-        assert error.args == (message, name, None)
+        assert error.args == (message, name, None, None)
         assert error.bound is None
+        assert error.count is None  # type: ignore[attr-defined]
     else:
         assert error.args == (message, name)
 
@@ -593,6 +598,10 @@ UNWRITABLE: dict[str, tuple[Callable[[], object], str]] = {
     "PREFIX_LENGTH": (
         lambda: Ipv4NetworkFormat.STANDARD.write_value(0, 33),
         "the prefix length is outside 0 to the width of the family's address",
+    ),
+    "CODE_POINT": (
+        lambda: library.encode_punycode("a" + chr(0xD800)),
+        "the text holds a lone surrogate",
     ),
 }
 

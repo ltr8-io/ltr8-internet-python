@@ -1,23 +1,29 @@
 """What no case of the suite states: the surface, the values, the options, and what a read does."""
 
 import ast
+import contextlib
+import copy
 import importlib
 import inspect
 import ipaddress
 import pickle
+import random
 import sys
 import tomllib
 import traceback
 import tracemalloc
 import typing
 import unicodedata
+from array import array
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 from ltr8.unicode_identifier import script_of
+from ltr8.unicode_units import utf8_refusal
 
 import ltr8.internet as library
 from ltr8.internet import (
@@ -51,6 +57,7 @@ from ltr8.internet import (
     parse_ipv6_network,
     try_parse_ipv6_network,
 )
+from ltr8.internet._octets import SUBPART, decoded, octet_index
 
 IPV4 = Ipv4AddressFormat.STANDARD
 IPV6 = Ipv6AddressFormat.STANDARD
@@ -66,7 +73,7 @@ IRI = IriFormat.STANDARD
 TEMPLATE = UriTemplateFormat.STANDARD
 SRC = Path(__file__).resolve().parent.parent / "src" / "ltr8" / "internet"
 # Aliases of types, which are no class and have no module of their own.
-TYPES = {"Host", "Constraint", "PunycodeLimit"} | {
+TYPES = {"Host", "Constraint", "PunycodeLimit", "Octets"} | {
     n for n in library.__all__ if n.endswith("Reason")
 }
 PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
@@ -74,7 +81,7 @@ PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
 
 def test_the_surface_is_what_all_names() -> None:
     assert library.__all__ == sorted(library.__all__)
-    assert len(set(library.__all__)) == len(library.__all__) == 75
+    assert len(set(library.__all__)) == len(library.__all__) == 76
     for name, thing in PUBLIC:
         if name not in TYPES:
             assert thing.__module__ == "ltr8.internet", name
@@ -82,6 +89,61 @@ def test_the_surface_is_what_all_names() -> None:
     # Nothing else of the package is public: a name without an underscore that is not in __all__.
     public = {name for name in dir(library) if not name.startswith("_")}
     assert public == set(library.__all__)
+
+
+def _public_classes() -> list[type]:
+    """Every class of the surface, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in library.__all__]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
+    assert nested == {
+        f"{fmt.__name__}.{protocol}"
+        for fmt in FORMATS
+        for protocol in ("ReadRefusal", "WriteRefusal")
+    }
+    for cls in classes:
+        assert cls.__module__ == "ltr8.internet", cls.__qualname__
+        # The pair finds the class, so that a pickle by reference and a copy give it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    for fmt in FORMATS:
+        signature = str(inspect.signature(fmt))
+        assert "ltr8.internet._" not in signature, fmt.__name__
+        for protocol in ("ReadRefusal", "WriteRefusal"):
+            spelled = f"ltr8.internet.{fmt.__name__}.{protocol} | None"
+            assert spelled in signature, (fmt.__name__, protocol)
+            nested_protocol = getattr(fmt, protocol)
+            typing.get_type_hints(nested_protocol)
+            methods = [m for m in vars(nested_protocol) if not m.startswith("_")]
+            assert methods, (fmt.__name__, protocol)
+            for method in methods:
+                hints = typing.get_type_hints(getattr(nested_protocol, method))
+                assert "return" in hints, (fmt.__name__, protocol, method)
+    # The library's own refusals, the defaults, are of private classes, and no public name.
+    for fmt in FORMATS:
+        for default in (fmt.DEFAULT_READ_REFUSAL, fmt.DEFAULT_WRITE_REFUSAL):
+            assert type(default) not in classes
+            assert type(default).__module__.startswith("ltr8.internet._")
 
 
 # The public members of each public class, held exactly: a member added or lost is seen here, and
@@ -180,7 +242,7 @@ def test_a_refusal_has_exactly_its_public_attributes() -> None:
     assert attributes(syntax.value) == {"index", "reason"}
     with pytest.raises(library.InternetConstraintError) as constraint:
         IriFormat(grammar="uri", max_length=1).read("ab")
-    assert attributes(constraint.value) == {"bound", "constraint"}
+    assert attributes(constraint.value) == {"bound", "constraint", "count"}
     with pytest.raises(library.PunycodeLimitError) as limit:
         library.decode_punycode("a" * 257)
     assert attributes(limit.value) == {"bound", "index", "limit"}
@@ -302,6 +364,129 @@ FORMATS: list[type[Any]] = [
     IriFormat,
     UriTemplateFormat,
 ]
+
+
+def _pretending(cls: type) -> Any:
+    """An object whose ``__class__`` claims ``cls``, which ``isinstance`` believes."""
+
+    class Pretender:
+        @property  # type: ignore[misc]
+        def __class__(self) -> type:
+            return cls
+
+    made = Pretender()
+    assert isinstance(made, cls)
+    return made
+
+
+# Each value a caller hands the library, by the type it is told by, and the calls that take it:
+# each is refused with the library's own TypeError, and no method of the pretender is asked.
+PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
+    (
+        str,
+        [
+            *(ask for fmt in (IPV4, NAME, HOST_PORT, MAILBOX, IRI, TEMPLATE) for ask in (
+                fmt.read, fmt.try_read, fmt.is_valid, fmt.read_str, fmt.write_str,
+                fmt.is_writable_str,
+            )),
+            library.encode_punycode,
+            library.decode_punycode,
+            library.try_decode_punycode,
+            library.idna_property,
+            library.idna_bidi_violation,
+            library.idna_character_violation,
+            library.idna_has_right_to_left,
+            lambda given: EuiFormat(width=given),
+            lambda given: IriFormat(grammar=given),
+            lambda given: IriFormat(schemes=[given]),
+            lambda given: Ipv4AddressFormat(within=[given]),
+            lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given}),
+            lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": [given]}),
+        ],
+    ),
+    (bytes, [IPV4.read, IPV4.try_read, IPV4.is_valid, EUI48.write, EUI48.is_writable]),
+    (bytearray, [IRI.read, IRI.try_read, EUI48.write]),
+    (memoryview, [NAME.read, NAME.is_valid, EUI48.is_writable, parse_ipv4_network]),
+    (list, [lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given})]),
+    (dict, [lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given})]),
+    (tuple, [lambda given: IriFormat(schemes=given), lambda given: IPV4.__class__(within=given)]),
+    (
+        int,
+        [
+            EUI48.write_int,
+            EUI48.is_writable_int,
+            IPV4.write_value,
+            lambda given: IriFormat(max_length=given),
+            lambda given: Ipv4NetworkFormat(min_prefix=given),
+        ],
+    ),
+    (bool, [lambda given: HostNameFormat(allow_idn=given)]),
+    (
+        ipaddress.IPv4Address,
+        [IPV4.write, IPV4.is_writable, HOST.write, library.address_text, HostPort],
+    ),
+    (ipaddress.IPv6Address, [IPV6.write, HOST.write, library.address_text]),
+    (
+        ipaddress.IPv4Network,
+        [
+            NETWORK4.write,
+            NETWORK4.is_writable,
+            library.network_text,
+            lambda given: Ipv4AddressFormat(within=[given]),
+        ],
+    ),
+    (
+        ipaddress.IPv6Network,
+        [
+            Ipv6NetworkFormat.STANDARD.write,
+            library.network_text,
+            lambda given: Ipv6AddressFormat(excluding=[given]),
+        ],
+    ),
+    (
+        ipaddress.IPv6Interface,
+        [library.network_text, lambda given: Ipv6NetworkFormat(within=[given])],
+    ),
+    (
+        ipaddress.IPv4Interface,
+        [library.network_text, lambda given: Ipv4AddressFormat(within=[given])],
+    ),
+    (HostName, [NAME.write, NAME.is_writable, HOST.write, lambda given: HostPort(given, 80)]),
+    (HostPort, [HOST_PORT.write, HOST_PORT.is_writable]),
+    (Mailbox, [MAILBOX.write, MAILBOX.is_writable]),
+    (Iri, [IRI.write, IRI.is_writable]),
+    (UriTemplate, [TEMPLATE.write, TEMPLATE.is_writable]),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("cls", "asks"), PRETENDED, ids=[cls.__name__ for cls, _ in PRETENDED])
+def test_a_type_is_told_by_the_objects_own_type_and_not_by_its_claim(
+    cls: type, asks: list[Callable[[Any], object]]
+) -> None:
+    for ask in asks:
+        with pytest.raises(TypeError, match=r"must be|is wanted|holds a|wanted, not") as refused:
+            ask(_pretending(cls))
+        assert "Pretender" in str(refused.value), (cls, ask, refused.value)
+
+
+def test_a_value_and_a_format_are_unequal_to_an_object_that_claims_their_class() -> None:
+    values: list[Any] = [
+        NAME.read("a.b"),
+        HOST_PORT.read("a.b:1"),
+        MAILBOX.read("a@b.c"),
+        IRI.read("s:/a"),
+        TEMPLATE.read("{a}"),
+        *(fmt.STANDARD for fmt in FORMATS),
+    ]
+    for value in values:
+        pretender = _pretending(type(value))
+        assert value.__eq__(pretender) is NotImplemented, type(value)
+        assert value != pretender
+        assert not value == pretender  # noqa: SIM201
+        assert pretender != value
+        assert not pretender == value  # noqa: SIM201
+        assert hash(value) == hash(value)
+        assert value == value  # noqa: PLR0124
 
 
 @pytest.mark.parametrize("cls", [HostName, HostPort, Iri, Mailbox, UriTemplate, *FORMATS])
@@ -708,6 +893,7 @@ def test_a_str_subclass_is_read_by_its_own_text() -> None:
 
 # The methods of ``str`` and ``bytes`` that a subclass may override and a read might ask.
 ASKED = (
+    "__buffer__",
     "__len__",
     "__iter__",
     "__getitem__",
@@ -783,7 +969,7 @@ HOSTILE_TEXTS: list[tuple[Any, tuple[str, ...]]] = [
 ]
 
 
-def _answer(ask: Callable[[str], object], text: str) -> object:
+def _answer(ask: Callable[[Any], object], text: object) -> object:
     """What a read or a write answers, or the class and the ``args`` of its refusal."""
     try:
         return ask(text)
@@ -824,6 +1010,598 @@ def test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check() -> 
     assert within == Ipv4AddressFormat(within=["10.0.0.0/8"])
 
 
+# The methods of an ``int`` that a write could ask of one an address or a network holds.
+INT_ASKED = (
+    "__abs__", "__add__", "__and__", "__bool__", "__eq__", "__float__", "__floordiv__",
+    "__format__", "__ge__", "__gt__", "__index__", "__int__", "__invert__", "__le__",
+    "__lshift__", "__lt__", "__mod__", "__mul__", "__ne__", "__neg__", "__or__", "__pos__",
+    "__radd__", "__rand__", "__repr__", "__rlshift__", "__ror__", "__rrshift__", "__rshift__",
+    "__rsub__", "__str__", "__sub__", "__truediv__", "__xor__", "bit_count", "bit_length",
+    "to_bytes",
+)  # fmt: skip
+
+
+class HostileInt(int):
+    """An ``int`` whose own methods each fail the test where a write or a check asks."""
+
+    locals().update({name: _asked(name) for name in INT_ASKED})
+    __hash__ = int.__hash__
+
+
+def _holding(value: Any, **slots: object) -> Any:
+    """The host's value with its slots set to what a caller's subclass of ``int`` would leave."""
+    for slot, held in slots.items():
+        setattr(value, slot, held)
+    return value
+
+
+def test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints() -> None:
+    # The host keeps the int an address or a network was made of, a caller's subclass among them,
+    # and its own ``packed``, ``str`` and ``prefixlen`` would ask that int's methods.
+    a4 = _holding(ipaddress.IPv4Address("1.2.3.4"), _ip=HostileInt(0x01020304))
+    a6 = _holding(ipaddress.IPv6Address("::1"), _ip=HostileInt(1))
+    n4 = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=HostileInt(8))
+    _holding(n4.network_address, _ip=HostileInt(0x0A000000))
+    n6 = _holding(ipaddress.IPv6Network("2001:db8::/32"), _prefixlen=HostileInt(32))
+    _holding(n6.network_address, _ip=HostileInt(0x20010DB8 << 96))
+    i4 = _holding(ipaddress.IPv4Interface("10.0.0.1/8"), _ip=HostileInt(0x0A000001))
+    _holding(i4.network, _prefixlen=HostileInt(8))
+    _holding(i4.network.network_address, _ip=HostileInt(0x0A000000))
+    for fmt, value, text in (
+        (IPV4, a4, "1.2.3.4"),
+        (Ipv4AddressFormat(within=["1.0.0.0/8"]), a4, "1.2.3.4"),
+        (IPV6, a6, "::1"),
+        (HOST, a4, "1.2.3.4"),
+        (HOST, a6, "::1"),
+        (NETWORK4, n4, "10.0.0.0/8"),
+        (Ipv6NetworkFormat(min_prefix=16), n6, "2001:db8::/32"),
+    ):
+        assert fmt.write(value) == text
+        assert fmt.is_writable(value)
+    assert library.address_text(a4) == "1.2.3.4"
+    assert library.address_text(a6) == "::1"
+    assert library.network_text(n4) == "10.0.0.0/8"
+    assert library.network_text(n6) == "2001:db8::/32"
+    assert library.network_text(i4) == "10.0.0.1/8"
+    assert Ipv4AddressFormat(within=[n4]) == Ipv4AddressFormat(within=["10.0.0.0/8"])
+    assert Ipv4AddressFormat(excluding=[i4]) == Ipv4AddressFormat(excluding=["10.0.0.0/8"])
+    # A slot outside the family's range is refused as bits given out of range are, and one that
+    # holds no int as a wrong type is.
+    for refused, kind in (
+        (_holding(ipaddress.IPv4Address(0), _ip=1 << 32), ValueError),
+        (_holding(ipaddress.IPv4Address(0), _ip=-1), ValueError),
+        (_holding(ipaddress.IPv4Address(0), _ip="1"), TypeError),
+    ):
+        for ask in (IPV4.write, IPV4.is_writable, library.address_text):
+            with pytest.raises(kind, match=r"^the address"):
+                ask(refused)
+    # A slot that holds an object claiming the class it is not is refused as one of another type.
+    claiming = _holding(ipaddress.IPv4Address(0), _ip=_pretending(int))
+    for ask in (IPV4.write, IPV4.is_writable, library.address_text):
+        with pytest.raises(TypeError, match=r"^the address holds a Pretender, and no int$"):
+            ask(claiming)
+    pretended = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=_pretending(int))
+    with pytest.raises(TypeError, match=r"^the network holds a Pretender, and no prefix length$"):
+        NETWORK4.write(pretended)
+    posing = _holding(
+        ipaddress.IPv4Network("10.0.0.0/8"), network_address=_pretending(ipaddress.IPv4Address)
+    )
+    posing_asks: list[Callable[[Any], object]] = [NETWORK4.write, library.network_text]
+    for posing_ask in posing_asks:
+        with pytest.raises(
+            TypeError, match=r"^an (IPv4Address|address) is wanted, not a Pretender$"
+        ):
+            posing_ask(posing)
+    for length in (33, -1):
+        outside = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=length)
+        for outside_ask in (NETWORK4.write, NETWORK4.is_writable, library.network_text):
+            with pytest.raises(
+                ValueError, match=r"^the network's prefix length is outside 0 to 32"
+            ):
+                outside_ask(outside)
+    wide = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=33)
+    network_asks: list[Callable[[Any], object]] = [
+        NETWORK4.write,
+        NETWORK4.is_writable,
+        library.network_text,
+    ]
+    for network_ask in network_asks:
+        with pytest.raises(ValueError, match=r"^the network's prefix length is outside 0 to 32"):
+            network_ask(wide)
+
+
+class _Claiming:
+    """Mixed into a host's address, so that its ``__class__`` claims ``claimed``."""
+
+    claimed: type = object
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return self.claimed
+
+
+class V4ClaimingV6(_Claiming, ipaddress.IPv4Address):
+    claimed = ipaddress.IPv6Address
+
+
+class V6ClaimingName(_Claiming, ipaddress.IPv6Address):
+    claimed = HostName
+
+
+def test_a_host_and_port_of_an_ipv4_and_an_ipv6_address_of_the_same_bits_are_unequal() -> None:
+    # A host and port holds an address as its family and its bits, as the host's ``__eq__`` has
+    # it: the same bits of the two families are two hosts.
+    for bits in (0, 1, 2**32 - 1):
+        four = HostPort(ipaddress.IPv4Address(bits), 1)
+        six = HostPort(ipaddress.IPv6Address(bits), 1)
+        assert four != six
+        assert (four == six) is False
+        assert len({four, six}) == 2
+        keyed = {four: "four", six: "six"}
+        assert keyed[four] == "four"
+        assert keyed[six] == "six"
+        assert repr(four) == f"HostPort(IPv4Address('{ipaddress.IPv4Address(bits)}'), 1)"
+        assert (
+            repr(six)
+            == f"HostPort(IPv6Address('{library.address_text(ipaddress.IPv6Address(bits))}'), 1)"
+        )
+        assert four == HostPort(ipaddress.IPv4Address(bits), 1)
+        assert six == HostPort(ipaddress.IPv6Address(bits), 1)
+
+
+def test_a_host_and_port_tells_its_host_by_its_own_type() -> None:
+    # An IPv4 address whose ``__class__`` claims IPv6 is written unbracketed, as the address it
+    # is; and an IPv6 address with a zone whose ``__class__`` claims a host name is refused for
+    # its zone when the host and port is made, as any zoned address is.
+    claims_six: Any = V4ClaimingV6("1.2.3.4")
+    assert isinstance(claims_six, ipaddress.IPv6Address)
+    assert str(HostPort(claims_six, 80)) == "1.2.3.4:80"
+    assert HOST_PORT.write(HostPort(claims_six, 80)) == "1.2.3.4:80"
+    claims_name: Any = V6ClaimingName("fe80::1%eth0")
+    assert isinstance(claims_name, HostName)
+    with pytest.raises(ValueError, match=r"zone identifier"):
+        HostPort(claims_name, 80)
+    with pytest.raises(TypeError, match=r"^a host is wanted, not a Pretender$"):
+        HostPort(_pretending(HostName), 80)
+
+
+class V4ClaimingInterface(_Claiming, ipaddress.IPv4Address):
+    claimed = ipaddress.IPv4Interface
+
+
+class V6ClaimingInterface(_Claiming, ipaddress.IPv6Address):
+    claimed = ipaddress.IPv6Interface
+
+
+class V6ClaimingV4(_Claiming, ipaddress.IPv6Address):
+    claimed = ipaddress.IPv4Address
+
+
+class V4ClaimingName(_Claiming, ipaddress.IPv4Address):
+    claimed = HostName
+
+
+class Net6ClaimingNet4(_Claiming, ipaddress.IPv6Network):
+    claimed = ipaddress.IPv4Network
+
+
+class Interface6ClaimingInterface4(_Claiming, ipaddress.IPv6Interface):
+    claimed = ipaddress.IPv4Interface
+
+
+class ListClaimingStr(_Claiming, list[str]):
+    claimed = str
+
+
+class IntClaimingBool(_Claiming, int):
+    claimed = bool
+
+
+class BytesClaimingStr(_Claiming, bytes):
+    claimed = str
+
+
+class HostileBytesClaimingStr(_Claiming, HostileBytes):
+    claimed = str
+
+
+def test_an_object_of_one_type_that_claims_another_is_taken_as_what_it_is() -> None:
+    # Each is of a type the library takes, and its ``__class__`` claims another: each check of
+    # its type, told by ``isinstance``, would take it as what it claims.
+    assert IPV4.write(V4ClaimingInterface("1.2.3.4")) == "1.2.3.4"
+    assert IPV6.write(V6ClaimingInterface("::1")) == "::1"
+    assert library.address_text(V6ClaimingV4("::1")) == "::1"
+    assert library.network_text(Net6ClaimingNet4("2001:db8::/64")) == "2001:db8::/64"
+    assert library.network_text(Interface6ClaimingInterface4("2001:db8::1/64")) == "2001:db8::1/64"
+    assert str(HostPort(V4ClaimingName("1.2.3.4"), 80)) == "1.2.3.4:80"
+    networks = ListClaimingStr(["10.0.0.0/8"])
+    assert Ipv4AddressFormat(within=networks) == Ipv4AddressFormat(within=["10.0.0.0/8"])
+    assert IriFormat(schemes=ListClaimingStr(["http"])).schemes == ("http",)
+    assert TEMPLATE.read("{a}").expand({"a": ListClaimingStr(["x", "y"])}) == "x,y"
+    assert EUI48.write_int(IntClaimingBool(5)) == "00-00-00-00-00-05"
+    assert IriFormat(max_length=IntClaimingBool(10)).max_length == 10
+    # Octets whose ``__class__`` claims a ``str`` are read as octets: their index counts octets,
+    # their count is taken through ``bytes``'s buffer, and a host's cause is found among them.
+    assert IPV4.read(BytesClaimingStr(b"1.2.3.4")) == ipaddress.IPv4Address("1.2.3.4")
+    assert parse_ipv4_network(BytesClaimingStr(b"10.0.0.1/8")) == ipaddress.IPv4Interface(
+        "10.0.0.1/8"
+    )
+    assert library.is_ipv4_network(BytesClaimingStr(b"10.0.0.1/8"))
+    with pytest.raises(library.IriSyntaxError) as at_octet:
+        IRI.read(BytesClaimingStr("s:/\u00e9 ".encode()))
+    assert at_octet.value.index == 5
+    with pytest.raises(library.IriConstraintError) as counted:
+        IriFormat(max_length=3).read(HostileBytesClaimingStr(b"s:/abc"))
+    assert counted.value.count == 6
+    with pytest.raises(library.HostPortSyntaxError) as host_refused:
+        HOST_PORT.read(BytesClaimingStr(b"[::g]:80"))
+    assert host_refused.value.__cause__ is not None
+    # An object that claims a ``str`` and is none is refused with the message of the call it is
+    # given to, and not of a later check.
+    with pytest.raises(TypeError, match=r"^the text must be a str, not Pretender$"):
+        IPV4.write_str(_pretending(str))
+    either = r"^the text must be a str, bytes, a bytearray or a memoryview, not Pretender$"
+    for network_read in (parse_ipv4_network, library.is_ipv4_network):
+        with pytest.raises(TypeError, match=either):
+            network_read(_pretending(str))
+
+
+def _unset(cls: type) -> Any:
+    """A value of the host's type made past its constructor: it holds no slot."""
+    return object.__new__(cls)
+
+
+def test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context() -> None:
+    # The host raises an AttributeError reading such a value; the library reads the one slot,
+    # and refuses what holds none as it refuses a slot that holds no int.
+    v4, v6 = _unset(ipaddress.IPv4Address), _unset(ipaddress.IPv6Address)
+    n4, n6 = _unset(ipaddress.IPv4Network), _unset(ipaddress.IPv6Network)
+    i4, i6 = _unset(ipaddress.IPv4Interface), _unset(ipaddress.IPv6Interface)
+    within4, within6 = Ipv4AddressFormat(within=["0.0.0.0/0"]), Ipv6AddressFormat(within=["::/0"])
+    net6 = Ipv6NetworkFormat.STANDARD
+    asks: list[tuple[Callable[[Any], object], Any]] = [
+        *((ask, v4) for ask in (IPV4.write, IPV4.is_writable, within4.write, within4.is_writable)),
+        *((ask, v6) for ask in (IPV6.write, IPV6.is_writable, within6.write, within6.is_writable)),
+        *((ask, address) for address in (v4, v6) for ask in (
+            library.address_text, HOST.write, HOST.is_writable, HostPort,
+        )),
+        *((ask, n4) for ask in (library.network_text, NETWORK4.write, NETWORK4.is_writable)),
+        *((ask, n6) for ask in (library.network_text, net6.write, net6.is_writable)),
+        (lambda network: Ipv4NetworkFormat(within=[network]), n4),
+        (lambda network: Ipv6NetworkFormat(within=[network]), n6),
+        *((library.network_text, interface) for interface in (i4, i6)),
+        (lambda interface: Ipv4AddressFormat(within=[interface]), i4),
+        (lambda interface: Ipv6AddressFormat(within=[interface]), i6),
+    ]  # fmt: skip
+    assert len(asks) == 28
+    held_nothing = r"^the (address|network) holds (nothing|no address)"
+    for ask, value in asks:
+        # An interface is refused for the network it holds, and not for a slot of none read after.
+        unset_interface = value is i4 or value is i6
+        held = r"^the interface holds no network$" if unset_interface else held_nothing
+        with pytest.raises(TypeError, match=held) as refused:
+            ask(value)
+        assert refused.value.__context__ is None
+        assert refused.value.__cause__ is None
+    # A network that holds its address but no prefix length is refused for the prefix length.
+    no_length = _unset(ipaddress.IPv4Network)
+    no_length.network_address = ipaddress.IPv4Address("10.0.0.0")
+    with pytest.raises(TypeError, match=r"^the network holds nothing, and no prefix length$"):
+        library.network_text(no_length)
+
+
+# A caller's subclass of each of the host's six types, which records and refuses each thing the
+# library could ask of it once armed: an attribute, a special method, a property of the host's
+# own or a lookup of its instance dict. The library reads what the value holds from the host's
+# storage, and asks none of them.
+
+ASKED_OF_HOST = (
+    "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__", "__repr__", "__str__",
+    "__format__", "__int__", "__index__", "__bool__", "__reduce__", "__reduce_ex__",
+    "__contains__", "__iter__", "__getattr__",
+)  # fmt: skip
+_ASKS: list[str] = []
+
+
+class _Asked(Exception):
+    """What a liar raises, once armed, at whatever the library asks of it."""
+
+
+def _recorded(name: str) -> Callable[..., Any]:
+    def ask(self: object, *args: object, **kwargs: object) -> Any:
+        if type(self).armed:  # type: ignore[attr-defined]
+            _ASKS.append(name)
+            raise _Asked(name)
+        return getattr(super(type(self), self), name)(*args, **kwargs)
+
+    return ask
+
+
+def _attribute_liar(base: type) -> Any:
+    """A subclass whose ``__getattribute__`` and special methods each record and refuse."""
+
+    class AttributeLiar(base):  # type: ignore[misc]
+        armed = False
+
+        def __getattribute__(self, name: str) -> Any:
+            if type(self).armed:
+                _ASKS.append(name)
+                raise _Asked(name)
+            return super().__getattribute__(name)
+
+        locals().update({name: _recorded(name) for name in ASKED_OF_HOST if hasattr(base, name)})
+
+    return AttributeLiar
+
+
+class _Lie:
+    """A data descriptor over the host's storage of one name, which records and refuses, armed."""
+
+    def __init__(self, name: str, read: Callable[[Any], Any], write: Callable[[Any, Any], Any]):
+        self.name, self.read, self.write = name, read, write
+
+    def __get__(self, value: Any, owner: object = None) -> Any:
+        if value is None:
+            return self
+        if type(value).armed:
+            _ASKS.append(self.name)
+            raise _Asked(self.name)
+        return self.read(value)
+
+    def __set__(self, value: Any, held: Any) -> None:
+        self.write(value, held)
+
+
+def _field_of(fields: Callable[[Any], Any], name: str, value: Any) -> Any:
+    return fields(value)[name]
+
+
+def _set_field(fields: Callable[[Any], Any], name: str, value: Any, held: Any) -> None:
+    fields(value)[name] = held
+
+
+def _descriptor_liar(base: type) -> Any:
+    """A subclass with a property of each name the host keeps a value's fields under."""
+    lies: dict[str, Any] = {"armed": False}
+    for owner in base.__mro__:
+        for name in ("_ip", "_scope_id"):
+            if name in vars(owner) and name not in lies:
+                slot = vars(owner)[name]
+                lies[name] = _Lie(name, slot.__get__, slot.__set__)
+    if "__dict__" in vars(base):
+        fields = vars(base)["__dict__"].__get__
+        for name in ("network_address", "network", "netmask", "_prefixlen"):
+            lies[name] = _Lie(
+                name,
+                partial(_field_of, fields, name),
+                partial(_set_field, fields, name),
+            )
+        lies["__dict__"] = _Lie("__dict__", fields, lambda value, held: None)
+    return type("DescriptorLiar", (base,), lies)
+
+
+_LIES: dict[str, object] = {
+    "network_address": ipaddress.IPv4Address("9.9.9.8"),
+    "netmask": ipaddress.IPv4Address("255.255.255.252"),
+    "_prefixlen": 30,
+    "network": ipaddress.IPv4Network("9.9.9.8/30"),
+}
+
+
+def _lying(name: str, answer: Callable[..., Any]) -> Callable[..., Any]:
+    def ask(self: object, *args: object, **kwargs: object) -> Any:
+        _ASKS.append(f"dict.{name}")
+        return answer(*args)
+
+    return ask
+
+
+class _RecordingDict(dict[Any, Any]):
+    """
+    An instance dict of a caller's, set past the host: each of its own methods records, and
+    answers other fields than it holds.
+    """
+
+    locals().update(
+        {
+            "items": _lying("items", lambda: list(_LIES.items())),
+            "__iter__": _lying("__iter__", lambda: iter(_LIES)),
+            "keys": _lying("keys", lambda: list(_LIES)),
+            "values": _lying("values", lambda: list(_LIES.values())),
+            "__len__": _lying("__len__", lambda: len(_LIES)),
+            "__contains__": _lying("__contains__", lambda name: name in _LIES),
+            "get": _lying("get", lambda name, default=None: _LIES.get(name, default)),
+            "__getitem__": _lying("__getitem__", lambda name: _LIES[name]),
+            "__missing__": _lying("__missing__", lambda name: _LIES[name]),
+        }
+    )
+
+
+class _LyingKey(str):
+    """
+    A key of a caller's, hashed as a field's name, whose comparison records and refuses once
+    armed; before, it is unequal to the name, so that the dict holds both.
+    """
+
+    armed = False
+
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+    def __eq__(self, other: object) -> bool:
+        if not _LyingKey.armed:
+            return False
+        _ASKS.append("key.__eq__")
+        raise _Asked("key.__eq__")
+
+
+def _asks_of(kind: str, value: Any) -> list[Callable[[], object]]:
+    """Each read of the library over the value, which a liar and an honest value answer alike."""
+    four = "4" in kind
+    if kind.startswith("address"):
+        fmt, within = (IPV4, ["10.0.0.0/8"]) if four else (IPV6, ["2001:db8::/32"])
+        held = Ipv4AddressFormat(within=within) if four else Ipv6AddressFormat(within=within)
+        return [
+            lambda: library.address_text(value),
+            lambda: fmt.write(value),
+            lambda: fmt.is_writable(value),
+            lambda: held.write(value),
+            lambda: held.is_writable(value),
+            lambda: HOST.write(value),
+            lambda: HOST.is_writable(value),
+            lambda: HOST_PORT.write(HostPort(value, 80)),
+            lambda: HOST_PORT.is_writable(HostPort(value, 80)),
+            lambda: str(HostPort(value, 80)),
+            lambda: repr(HostPort(value, 80)),
+            lambda: hash(HostPort(value, 80)),
+            lambda: HostPort(value, 80) == HostPort(ipaddress.ip_address(_TEXTS[kind]), 80),
+            lambda: HostPort(value, 80) != HostPort(ipaddress.ip_address(_TEXTS[kind]), 81),
+        ]
+    address = Ipv4AddressFormat if four else Ipv6AddressFormat
+    network = Ipv4NetworkFormat if four else Ipv6NetworkFormat
+    options: list[Callable[[], object]] = [
+        lambda: library.network_text(value),
+        lambda: address(within=[value])._key(),
+        lambda: address(excluding=[value])._key(),
+        lambda: network(within=[value])._key(),
+    ]
+    if kind.startswith("network"):
+        options += [
+            lambda: network.STANDARD.write(value),
+            lambda: network.STANDARD.is_writable(value),
+        ]
+    return options
+
+
+_TEXTS = {
+    "address4": "10.1.2.3",
+    "address6": "2001:db8::1",
+    "network4": "10.0.0.0/8",
+    "network6": "2001:db8::/32",
+    "interface4": "10.1.2.3/8",
+    "interface6": "2001:db8::1/32",
+}
+_HOST_TYPES = {
+    "address4": ipaddress.IPv4Address,
+    "address6": ipaddress.IPv6Address,
+    "network4": ipaddress.IPv4Network,
+    "network6": ipaddress.IPv6Network,
+    "interface4": ipaddress.IPv4Interface,
+    "interface6": ipaddress.IPv6Interface,
+}
+
+
+def _held_alike(kind: str, liar: Any) -> None:
+    honest = _HOST_TYPES[kind](_TEXTS[kind])
+    type(liar).armed = True
+    try:
+        for ask, honest_ask in zip(_asks_of(kind, liar), _asks_of(kind, honest), strict=True):
+            del _ASKS[:]
+            answer = ask()
+            assert _ASKS == [], (kind, type(liar).__name__)
+            assert answer == honest_ask(), (kind, type(liar).__name__)
+    finally:
+        type(liar).armed = False
+
+
+@pytest.mark.parametrize("kind", list(_HOST_TYPES))
+def test_a_host_value_is_written_by_what_it_holds_and_none_of_its_own_is_asked(kind: str) -> None:
+    # The host's own readers, ``int(address)``, ``scope_id``, ``prefixlen``, ``network_address``,
+    # ``network`` and ``max_prefixlen``, look each up on the value, and its ``__eq__``, ``__hash__``
+    # and ``__repr__`` are its own: a caller's subclass could answer what it does not hold.
+    base = _HOST_TYPES[kind]
+    for liar in (_attribute_liar(base), _descriptor_liar(base)):
+        _held_alike(kind, liar(_TEXTS[kind]))
+
+
+def test_a_pretender_a_host_value_holds_is_refused_by_the_check_of_its_own_type() -> None:
+    # An object that claims a host type, given or held in a value's field, is refused by the
+    # check of the call or the field, and never read by the host's descriptor, whose refusal of
+    # an object of another type is the host's own.
+    for fmt, kind in (
+        (NETWORK4, ipaddress.IPv4Network),
+        (Ipv6NetworkFormat.STANDARD, ipaddress.IPv6Network),
+    ):
+        wanted = rf"^an {kind.__name__} is wanted, not a Pretender$"
+        for ask in (fmt.write, fmt.is_writable):
+            with pytest.raises(TypeError, match=wanted):
+                ask(_pretending(kind))
+    for address, network in (
+        (Ipv4AddressFormat, ipaddress.IPv4Network),
+        (Ipv6AddressFormat, ipaddress.IPv6Network),
+    ):
+        with pytest.raises(TypeError, match=r"^within holds a Pretender, and no network$"):
+            address(within=[_pretending(network)])
+    interface = ipaddress.IPv4Interface("10.0.0.1/8")
+    vars(ipaddress.IPv4Interface)["__dict__"].__get__(interface)["network"] = _pretending(
+        ipaddress.IPv4Network
+    )
+    with pytest.raises(TypeError, match=r"^the interface holds a Pretender, and no network$"):
+        library.network_text(interface)
+    zoneless = ipaddress.IPv6Network("2001:db8::/32")
+    vars(ipaddress.IPv6Network)["__dict__"].__get__(zoneless)["network_address"] = _pretending(
+        ipaddress.IPv6Address
+    )
+    wanted = r"^an IPv6Address is wanted, not a Pretender$"
+    later: list[Callable[[Any], object]] = [
+        Ipv6NetworkFormat.STANDARD.write,
+        lambda held: Ipv6AddressFormat(within=[held]),
+    ]
+    for later_ask in later:
+        with pytest.raises(TypeError, match=wanted):
+            later_ask(zoneless)
+
+
+@pytest.mark.parametrize("kind", [kind for kind in _HOST_TYPES if not kind.startswith("address")])
+def test_a_host_values_instance_dict_is_read_by_dicts_own_items(kind: str) -> None:
+    # A caller may set a dict of its own subclass as the instance dict, and may hold a key of a
+    # subclass of ``str`` hashed as a field's name: neither its lookup nor the key is asked.
+    base = _HOST_TYPES[kind]
+    fields = vars(base)["__dict__"]
+    liar = _attribute_liar(base)
+    recording = liar(_TEXTS[kind])
+    fields.__set__(recording, _RecordingDict(dict.items(fields.__get__(recording))))
+    _held_alike(kind, recording)
+    keyed = liar(_TEXTS[kind])
+    held = dict(fields.__get__(keyed))
+    lying: dict[object, object] = {_LyingKey(name): None for name in held}
+    lying.update(held)
+    fields.__set__(keyed, lying)
+    _LyingKey.armed = True
+    try:
+        _held_alike(kind, keyed)
+    finally:
+        _LyingKey.armed = False
+
+
+class HostileBytearray(bytearray):
+    """The same of ``bytearray``."""
+
+    locals().update({name: _asked(name) for name in ASKED if hasattr(bytearray, name)})
+
+
+def test_no_method_of_a_subclass_of_octets_is_asked_by_a_read_or_a_check() -> None:
+    for fmt, texts in HOSTILE_TEXTS:
+        if isinstance(fmt, UriTemplateFormat):
+            continue
+        for text in texts:
+            octets = text.encode()
+            for given in (HostileBytes(octets), HostileBytearray(octets)):
+                for ask in (fmt.try_read, fmt.try_read_str, fmt.is_valid):
+                    assert ask(given) == ask(octets)
+                    assert ask(given, 1, 4) == ask(octets, 1, 4)
+                for ask in (fmt.read, fmt.read_str):
+                    assert _answer(ask, given) == _answer(ask, octets)
+    for static, quiet in (
+        (parse_ipv4_network, library.is_ipv4_network),
+        (parse_ipv6_network, library.try_parse_ipv6_network),
+    ):
+        for octets in (b"10.0.0.1/8", b"::1/64", b"\xef\xbf\xbd\xff/1"):
+            given = HostileBytes(octets)
+            assert _answer(static, given) == _answer(static, octets)
+            assert quiet(given) == quiet(octets)
+
+
 def test_octets_to_write_are_read_through_their_buffer_alone() -> None:
     for fmt, octets in ((EUI48, bytes(range(6))), (EUI64, bytes(range(8)))):
         given = HostileBytes(octets)
@@ -834,35 +1612,211 @@ def test_octets_to_write_are_read_through_their_buffer_alone() -> None:
             fmt.write(HostileBytes(octets[1:]))
 
 
+def test_an_eui_write_refuses_the_views_that_a_read_refuses() -> None:
+    # A view of wider items would be written in the host's byte order, and a view of no one run
+    # as its items: each is refused, as a read refuses it, and not written.
+    for fmt, count in ((EUI48, 6), (EUI64, 8)):
+        wider = memoryview(array("H", range(count // 2)))
+        strided = memoryview(bytes(range(2 * count)))[::2]
+        for view in (wider, strided):
+            for ask in (fmt.write, fmt.is_writable, fmt.read, fmt.try_read, fmt.is_valid):
+                with pytest.raises(TypeError, match=r"^the octets must be"):
+                    ask(view)
+        # A view of one-octet items, of any format and any number of dimensions, is its octets.
+        octets = bytes(range(count))
+        written = fmt.write(octets)
+        views: list[memoryview[Any]] = [
+            memoryview(octets).cast("b"),
+            memoryview(octets).cast("c"),
+            memoryview(octets).cast("B", (2, count // 2)),
+        ]
+        for view in views:
+            assert fmt.write(view) == written
+            assert fmt.is_writable(view)
+            assert fmt.read(written.encode()) == octets
+
+
 @pytest.mark.parametrize(
     "read",
     [
-        IPV4.read,
-        IPV6.read,
-        parse_ipv4_network,
-        NETWORK4.read,
-        EUI48.read,
-        NAME.read,
-        HOST.read,
-        HOST_PORT.read,
-        URI.read,
-        IRI.read,
-        MAILBOX.read,
         TEMPLATE.read,
+        TEMPLATE.try_read,
+        TEMPLATE.is_valid,
+        TEMPLATE.read_str,
         library.decode_punycode,
-        IPV4.try_read,
-        IPV4.is_valid,
-        NAME.is_valid,
-        NAME.read_str,
-        NAME.try_read_str,
         IRI.write_str,
         IRI.is_writable_str,
     ],
 )
-def test_octets_are_no_text(read: Callable[..., object]) -> None:
+def test_a_template_and_the_reads_of_no_format_take_no_octets(read: Callable[..., object]) -> None:
     for octets in (b"1.2.3.4", bytearray(b"1.2.3.4"), memoryview(b"1.2.3.4"), None, 4):
-        with pytest.raises(TypeError, match="must be a str"):
+        with pytest.raises(TypeError, match=r"must be a str, not"):
             read(octets)
+
+
+@pytest.mark.parametrize(
+    "read", [IPV4.read, IPV4.try_read, IPV4.is_valid, NAME.read_str, NAME.try_read_str]
+)
+def test_a_format_takes_a_str_or_octets_and_nothing_else(read: Callable[..., object]) -> None:
+    for wrong in (None, 4, object(), ["1"]):
+        with pytest.raises(TypeError, match="must be a str, bytes, a bytearray or a memoryview"):
+            read(wrong)
+
+
+def test_octets_are_read_in_place_and_their_index_counts_octets() -> None:
+    e_acute = "\U000000e9"
+    for octets in (b"1.2.3.4", bytearray(b"1.2.3.4"), memoryview(b"1.2.3.4")):
+        assert IPV4.read(octets) == ipaddress.IPv4Address("1.2.3.4")
+        assert IPV4.read_str(octets) == "1.2.3.4"
+    assert parse_ipv4_network(bytearray(b"10.1.2.3/8")) == ipaddress.IPv4Interface("10.1.2.3/8")
+    with pytest.raises(library.NetworkSyntaxError) as network:
+        parse_ipv4_network(b"\xc3\xa910.1.2.3/\xff", 2)
+    assert (network.value.reason, network.value.index) == ("PREFIX_LENGTH", 11)
+    text = f"{e_acute}a.b{e_acute}".encode()
+    assert MAILBOX.try_read(text) is None
+    name = NAME.read(text, 2, 7)
+    assert (name.ascii, name.unicode) == ("a.xn--b-bga", f"a.b{e_acute}")
+    # The octet E2 82, cut short, is one subpart, refused where a lone surrogate is, at its first.
+    with pytest.raises(library.HostSyntaxError) as raised:
+        NAME.read(b"ab\xe2\x82.c")
+    assert (raised.value.reason, raised.value.index) == ("CHARACTER_NOT_PERMITTED", 2)
+    with pytest.raises(library.HostSyntaxError) as raised:
+        NAME.read(f"{e_acute}\U0001f600".encode() + b"\xff")
+    assert raised.value.index == 2
+    # A length counts each subpart as one code point.
+    with pytest.raises(library.IriConstraintError) as long:
+        IriFormat(max_length=3).read(b"ab\xe2\x82\xff")
+    assert long.value.constraint == "MAX_LENGTH"
+    assert IriFormat(max_length=4).try_read(b"ab\xe2\x82\xff") is None
+    # A view of wider items is cast where it is of bytes, and refused where it is not.
+    # A view of one-octet items of another format: typeshed's memoryview of bytes, which the
+    # library's hint, a memoryview of int, does not name, and which Python 3.12 cannot subscript.
+    assert IPV4.is_valid(memoryview(b"1.2.3.4").cast("c"))  # type: ignore[arg-type]
+    assert IPV4.is_valid(memoryview(b"1.2.3.4.").cast("B", (2, 4)), 0, 7)
+    with pytest.raises(TypeError, match="wider items"):
+        IPV4.read(memoryview(array("H", [0x2E31, 0x2E32])))
+    with pytest.raises(TypeError, match="one run of bytes"):
+        IPV4.read(memoryview(b"1x.x2x.x3x.x4")[::2])
+
+
+class Handed(Exception):
+    """What a refusal of the caller's raises: all it was handed after the text."""
+
+
+class Handing:
+    """A refusal of the caller's of a reference, which answers what it was handed."""
+
+    def syntax(self, *handed: object) -> Exception:
+        return Handed("syntax", *handed[1:])
+
+    def length(self, *handed: object) -> Exception:
+        return Handed("length", *handed[1:])
+
+    def constraint(self, *handed: object) -> Exception:
+        return Handed("constraint", *handed[1:])
+
+
+def test_a_range_of_octets_past_their_end_is_held_to_it_and_an_index_counts_octets() -> None:
+    # A position past the end is the end, of octets as of a str.
+    for given in ("ab", b"ab", bytearray(b"ab"), memoryview(b"ab")):
+        with pytest.raises(library.HostSyntaxError) as raised:
+            NAME.read(given, 10)
+        assert (raised.value.reason, raised.value.index) == ("EMPTY", 2)
+        assert NAME.read(given, 1, 10) == NAME.read("b")
+    # The index past a reference's scheme, which its constraint is handed, counts octets of octets
+    # and code points of a str, each from the start of the whole text.
+    fmt = IriFormat(schemes=["http"], read_refusal=Handing())
+    text = "\u00e9\u00e9s:/x"
+    with pytest.raises(Handed) as handed:
+        fmt.read(text, 2)
+    assert handed.value.args[1:] == (2, 6, fmt, "SCHEMES", 3)
+    with pytest.raises(Handed) as handed:
+        fmt.read(text.encode(), 4)
+    assert handed.value.args[1:] == (4, 8, fmt, "SCHEMES", 5)
+    with pytest.raises(Handed) as handed:
+        fmt.read(b"\xff\xef\xbf\xbd" + text.encode(), 8)
+    assert handed.value.args[1:] == (8, 12, fmt, "SCHEMES", 9)
+    # A syntax refusal after two subparts of two octets is at the octet where a lone surrogate
+    # of the same place would be refused, counted in octets.
+    with pytest.raises(Handed) as by_text:
+        fmt.read("a\ud800\ud800:/x")
+    with pytest.raises(Handed) as by_octets:
+        fmt.read(b"a\xe2\x82\xf0\x90:/x")
+    assert by_text.value.args[0] == by_octets.value.args[0] == "syntax"
+    assert by_text.value.args[-2] == by_octets.value.args[-2]
+    assert by_octets.value.args[-1] == {0: 0, 1: 1, 2: 3, 3: 5}[by_text.value.args[-1]]
+
+
+def test_a_bytearray_read_is_released_and_may_be_resized() -> None:
+    held = bytearray(b"1.2.3.x")
+    for read in (IPV4.try_read, IPV4.is_valid, IPV4.read):
+        with contextlib.suppress(library.AddressSyntaxError):
+            read(held)
+        held.extend(b"y")
+        del held[-1]
+    # A refusal kept, with the frames of its traceback, holds no view of the octets: each view the
+    # read made is released before it raises, and the octets may be resized.
+    refusing: list[Callable[[bytearray], object]] = [IPV4.read, NETWORK4.read, parse_ipv4_network]
+    for refuse in refusing:
+        octets = bytearray(b"1.2.3.4/x")
+        with pytest.raises((library.AddressSyntaxError, library.NetworkSyntaxError)) as kept:
+            refuse(octets)
+        octets.extend(b"y")
+        assert kept.value.__traceback__ is not None
+    long = bytearray(b"s:/" + b"a" * 9000)
+    with pytest.raises(library.IriConstraintError) as kept_long:
+        IRI.read(long)
+    long.extend(b"y")
+    assert kept_long.value.count == 9003
+
+
+class ReleaseRaises(bytearray):
+    """A ``bytearray`` whose own release of a view raises, which the host calls."""
+
+    def __release_buffer__(self, view: memoryview, /) -> None:
+        raise RuntimeError("the release was asked")
+
+
+def test_a_subclass_of_octets_is_read_through_the_built_in_buffer_and_released_by_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The view is the built-in type's own, so the subclass's ``__buffer__`` is never asked (the
+    # hostile octets above). The host still calls a ``bytearray`` subclass's
+    # ``__release_buffer__`` as the view is released: what it raises goes to
+    # ``sys.unraisablehook``, the view is released all the same, and the read answers.
+    raised: list[BaseException | None] = []
+    monkeypatch.setattr(
+        sys, "unraisablehook", lambda unraisable: raised.append(unraisable.exc_value)
+    )
+    given = ReleaseRaises(b"1.2.3.4")
+    assert IPV4.read(given) == ipaddress.IPv4Address("1.2.3.4")
+    assert IPV4.is_valid(given)
+    assert EUI48.try_read(given) is None
+    assert raised
+    assert all(type(error) is RuntimeError for error in raised)
+    given.extend(b"x")
+    assert IPV4.try_read(given) is None
+
+
+def test_a_released_memoryview_is_the_hosts_value_error_from_every_read_and_write() -> None:
+    view = memoryview(b"1.2.3.4")
+    view.release()
+    asks: list[Callable[[Any], object]] = [
+        *(ask for fmt in (IPV4, NAME, HOST_PORT, MAILBOX, IRI) for ask in (
+            fmt.read, fmt.try_read, fmt.is_valid, fmt.read_str, fmt.try_read_str,
+        )),
+        EUI48.write,
+        EUI48.is_writable,
+        parse_ipv4_network,
+        library.is_ipv4_network,
+        library.try_parse_ipv6_network,
+    ]  # fmt: skip
+    for ask in asks:
+        with pytest.raises(
+            ValueError, match=r"^operation forbidden on released memoryview object$"
+        ) as refused:
+            ask(view)
+        assert type(refused.value) is ValueError, ask
 
 
 def test_a_range_is_read_as_re_reads_it() -> None:
@@ -974,6 +1928,17 @@ def test_a_host_and_port_that_is_refused_for_its_host_has_the_hosts_refusal_as_i
         HOST_PORT.write_str("a..b:80")
     assert written.value.__cause__.reason == "EMPTY_LABEL"  # type: ignore[union-attr]
     assert written.value.__context__ is None
+    # Of octets, the cause is the host's refusal of the text they are, at the octet index.
+    for given in (
+        b"x\xc3\xa9..b:80",
+        bytearray(b"x\xc3\xa9..b:80"),
+        memoryview(b"x\xc3\xa9..b:80"),
+    ):
+        with pytest.raises(library.HostPortSyntaxError) as octets:
+            HOST_PORT.read(given, 1)
+        assert (octets.value.reason, octets.value.index) == ("HOST", 4)
+        assert octets.value.__cause__.reason == "EMPTY_LABEL"  # type: ignore[union-attr]
+        assert octets.value.__cause__.index == 4  # type: ignore[union-attr]
 
 
 def test_the_errors_are_the_documented_classes() -> None:
@@ -1085,6 +2050,51 @@ def test_a_lone_surrogate_and_a_pair_are_one_code_point_each() -> None:
     assert MailboxFormat(allow_dot_atom_domain=True, max_length=3).read("a@b").domain == "b"
 
 
+def test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound() -> None:
+    smile = "\U0001f600"
+    cases: list[tuple[Any, str | bytes, str, int, int]] = [
+        (IriFormat(max_length=3), f"a{smile}{smile}{smile}", "MAX_LENGTH", 4, 3),
+        (IriFormat(min_length=5), f"{smile}/{smile}", "MIN_LENGTH", 3, 5),
+        (IriFormat(max_length=3), f"a{smile}{smile}{smile}".encode(), "MAX_LENGTH", 4, 3),
+        (IriFormat(max_length=2), b"a\xe2\x82\xff", "MAX_LENGTH", 3, 2),
+        (UriTemplateFormat(max_length=1), f"{smile}{smile}", "MAX_LENGTH", 2, 1),
+        (
+            MailboxFormat(allow_dot_atom_domain=True, allow_internationalized=True, max_length=4),
+            f"a@{smile}.{smile}",
+            "MAX_LENGTH",
+            5,
+            4,
+        ),
+    ]
+    for fmt, text, constraint, count, bound in cases:
+        with pytest.raises(library.InternetConstraintError) as raised:
+            fmt.read(text)
+        error: Any = raised.value
+        assert (error.constraint, error.count, error.bound) == (constraint, count, bound)
+        assert error.args[1:] == (constraint, bound, count)
+        assert pickle.loads(pickle.dumps(error)).count == count
+        # A range's count is of the range alone.
+        if isinstance(text, str):
+            with pytest.raises(library.InternetConstraintError) as ranged:
+                fmt.read(smile + text + smile, 1, 1 + len(text))
+            assert ranged.value.count == count  # type: ignore[attr-defined]
+    # A write counts the text it would have written.
+    long = IriFormat.STANDARD.read(f"a{smile}{smile}{smile}")
+    with pytest.raises(library.IriConstraintError) as written:
+        IriFormat(max_length=3).write(long)
+    assert (written.value.count, written.value.bound) == (4, 3)
+    with pytest.raises(library.IriConstraintError) as given:
+        IriFormat(min_length=9).write_str(smile * 2)
+    assert (given.value.count, given.value.bound) == (2, 9)
+    # Every other constraint carries no count.
+    with pytest.raises(library.IriConstraintError) as other:
+        IriFormat(allow_fragment=False).read("a#b")
+    assert (other.value.count, other.value.bound) == (None, None)
+    with pytest.raises(library.UriTemplateConstraintError) as level:
+        UriTemplateFormat(max_level=1).read("{+a}")
+    assert (level.value.count, level.value.bound) == (None, None)
+
+
 @pytest.mark.parametrize("character", WIDTHS)
 def test_a_local_part_is_of_64_octets_whatever_its_characters_are(character: str) -> None:
     width = len(character.encode("utf-8"))
@@ -1108,6 +2118,34 @@ def test_a_local_part_is_of_64_octets_whatever_its_characters_are(character: str
     with pytest.raises(library.MailboxSyntaxError) as ascii_over:
         MAILBOX.read("a" * 65 + "@example.com")
     assert ascii_over.value.reason == "LOCAL_PART_TOO_LONG"
+
+
+def test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_punycode() -> None:
+    # The hub's order: the code points of the text, then a lone surrogate, before any of the text
+    # is encoded, then the code points of its Punycode. punycode.value.17, .18, .14 to .16 and
+    # punycode.length.value.2 of the hub's suite.
+    lone = chr(0xD800)
+    with pytest.raises(library.PunycodeLimitError) as long_text:
+        library.encode_punycode("a" * 256 + lone)
+    assert (long_text.value.limit, long_text.value.bound, long_text.value.index) == (
+        "TOO_LONG",
+        256,
+        None,
+    )
+    han = "".join(chr(0x4E00 + 37 * n) for n in range(100))
+    for text in (han + lone, lone, "a" + chr(0xDFFF), "a" + lone + "b"):
+        with pytest.raises(library.InternetTextError) as surrogate:
+            library.encode_punycode(text)
+        assert surrogate.value.reason == "CODE_POINT"
+        assert surrogate.value.args == ("the text holds a lone surrogate", "CODE_POINT")
+        assert surrogate.value.__cause__ is None
+        assert surrogate.value.__context__ is None
+        assert not isinstance(surrogate.value, library.InternetError)
+    with pytest.raises(library.PunycodeLimitError):
+        library.encode_punycode(han)
+    with pytest.raises(library.PunycodeLimitError) as long_code:
+        library.encode_punycode("".join(chr(0x4E00 + 97 * n) for n in range(256)))
+    assert long_code.value.index is None
 
 
 @pytest.mark.parametrize("character", ["\u00e9", "\u0800", "\U00020000"])
@@ -1364,7 +2402,7 @@ def test_a_host_name_is_judged_by_its_labels() -> None:
     assert library.decode_punycode("bcher-kva") == "b\u00fccher"
     with pytest.raises(ValueError, match="longer than 256"):
         library.encode_punycode("".join(chr(0x4E00 + 97 * n) for n in range(250)))
-    with pytest.raises(ValueError, match="lone surrogate"):
+    with pytest.raises(library.InternetTextError, match="lone surrogate"):
         library.encode_punycode("\ud800")
     assert library.try_decode_punycode("a" * 300) is None
     assert isinstance(HOST.read("[::1]"), ipaddress.IPv6Address)
@@ -1398,6 +2436,124 @@ def test_a_read_holds_at_most_a_few_times_its_text_in_memory() -> None:
     assert _peak(IPV4.read, "1.2.3.4") < 4096
     assert sys.version_info >= (3, 12)
     assert ModuleType is not None
+
+
+# The octets that cost a read of octets most: the octets' own U+FFFD beside ill-formed sequences,
+# which a decoder that does not tell the two apart must read one at a time, and runs of each kind
+# of subpart, whose octet indexes a refusal finds.
+HARD_OCTETS = [
+    b"\xef\xbf\xbd" + b"\xff" * (100_000 - 3),
+    (b"\xef\xbf\xbd\xff" * 25_000),
+    b"\xed\xa0\x80" * 33_333 + b"\xff",
+    (b"\xe1\x80" + b"\xef\xbf\xbd") * 20_000,
+    b"1.2.3.4/" + b"\xf0\x90\x80" * 33_330 + b"\xff" * 2,
+    b"[" + b"\xff\xef\xbf\xbd" * 24_999 + b"\xff" * 3,
+]
+# The formats of no bound on the length, and of one, whose refusal counts the code points.
+UNBOUNDED: list[Any] = [EUI48, EUI64, IPV4, IPV6, NETWORK4, Ipv6NetworkFormat.STANDARD]
+UNBOUNDED += [NAME, HOST, HOST_PORT, MAILBOX]
+BOUNDED: list[Any] = [URI, IRI, MailboxFormat(allow_dot_atom_domain=True, max_length=8192)]
+BOUNDED += [IriFormat(max_length=65536)]
+# Each read of octets, the quiet read beside it, and whether it is bounded.
+OCTET_READS: list[tuple[Callable[[bytes], object], Callable[[bytes], object], bool]] = [
+    *((fmt.read, fmt.is_valid, False) for fmt in UNBOUNDED),
+    *((fmt.read, fmt.try_read, True) for fmt in BOUNDED),
+    (parse_ipv4_network, library.is_ipv4_network, False),
+    (parse_ipv6_network, library.try_parse_ipv6_network, False),
+]
+
+
+def _calls(read: Callable[[bytes], object], octets: bytes) -> list[str]:
+    """The functions, of Python and of the host, that a read of the octets calls, in order."""
+    called: list[str] = []
+
+    def profile(frame: Any, event: str, arg: Any) -> None:
+        if event == "call":
+            called.append(f"{frame.f_code.co_filename}:{frame.f_code.co_name}")
+        elif event == "c_call":
+            called.append(getattr(arg, "__qualname__", repr(arg)))
+
+    sys.setprofile(profile)
+    try:
+        with contextlib.suppress(ValueError):
+            read(octets)
+    finally:
+        sys.setprofile(None)
+    return called
+
+
+@pytest.mark.parametrize(("read", "quiet", "bounded"), OCTET_READS)
+def test_a_read_of_100_000_octets_makes_as_many_calls_as_one_of_1_000(
+    read: Callable[[bytes], object], quiet: Callable[[bytes], object], bounded: bool
+) -> None:
+    # A read that decodes a subpart at a time, or walks from the start for each index, calls a
+    # function for each subpart, and takes a second here; the read decodes the range once, and
+    # finds an index once. ``scripts/measure.py`` times the same octets, since no test reads a
+    # clock. A refusal of a length counts the code points by ltr8-unicode-units, a piece of 16,384
+    # octets at a time; no other read, and no quiet read, calls it.
+    for octets in HARD_OCTETS:
+        assert len(octets) == 100_000
+        cut = octets[: 1000 - len(octets[:1000]) % 12]
+        for ask in (read, quiet):
+            many = _calls(ask, octets)
+            assert len(many) < 200, (octets[:12], len(many))
+            if ask is quiet or not bounded:
+                assert not [call for call in many if "unicode_units" in call]
+            if ask is quiet:
+                # A quiet read finds no index among the octets: only a refusal asks where it is.
+                assert not [call for call in many if call.endswith(":octet_index")]
+            if not bounded:
+                # The same octets cut to a hundredth, at a whole sequence, take the same calls.
+                assert len(many) == len(_calls(ask, cut)), (octets[:12], ask)
+
+
+@pytest.mark.parametrize("fmt", BOUNDED)
+def test_octets_past_four_times_the_bound_are_refused_before_they_are_decoded(fmt: Any) -> None:
+    # A code point is four octets at most, so octets past four times the bound are past it. Their
+    # decoded text would hold 4 MB; the refusal counts the code points a piece at a time.
+    octets = b"\xff" * 1_000_000
+    for ask in (fmt.is_valid, fmt.try_read, fmt.read):
+        tracemalloc.start()
+        try:
+            with contextlib.suppress(ValueError):
+                ask(octets)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 128 * 1024, (ask, peak)
+
+
+FOUR_OCTETS = "\U0001f600"
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        IriFormat(max_length=10),
+        IriFormat(grammar="uri", max_length=10),
+        MailboxFormat(allow_dot_atom_domain=True, max_length=10),
+    ],
+)
+def test_octets_of_four_octet_characters_within_the_bound_are_read_as_their_text(fmt: Any) -> None:
+    # Octets more than three times the bound may still be within it, up to four times: the size
+    # settles only what is past four times. Each text is ten code points or fewer, of 31 to 40
+    # octets, and is read as its text is, to its value or to the same refusal, which is no length.
+    for text in ("s:/" + FOUR_OCTETS * 7, "a@" + FOUR_OCTETS * 8, FOUR_OCTETS * 10):
+        octets = text.encode()
+        assert len(text) <= 10, text
+        assert 30 < len(octets) <= 40, text
+        answer = _answer(fmt.read, text)
+        assert _answer(fmt.read, octets) == answer
+        assert _answer(fmt.read, memoryview(octets)) == answer
+        assert fmt.try_read(octets) == fmt.try_read(text)
+        assert fmt.is_valid(octets) is fmt.is_valid(text)
+        assert "MAX_LENGTH" not in str(answer)
+    # One code point more is past the bound, as a text and as its octets alike.
+    longer = FOUR_OCTETS * 11
+    refused = _answer(fmt.read, longer)
+    assert _answer(fmt.read, longer.encode()) == refused
+    assert refused[1][1:] == ("MAX_LENGTH", 10, 11)  # type: ignore[index]
+    assert fmt.try_read(longer.encode()) is None
 
 
 # What every code point is, by the Unicode version of the host: the counts of each property, which
@@ -1543,3 +2699,78 @@ def test_a_range_that_ends_before_it_begins_is_read_as_empty() -> None:
     with pytest.raises(InternetConstraintError):
         IriFormat(grammar="uri", min_length=1).read("abcdef", 5, 2)
     assert IPV4.is_valid("1.2.3.4", 9, 3) is False
+
+
+def _each_subpart(octets: bytes) -> tuple[str, list[int]]:
+    """
+    The reference: the text that octets read as and where each code point begins, found by the
+    judgement of UTF-8 of ltr8-unicode-units, one sequence at a time.
+    """
+    pieces: list[str] = []
+    starts: list[int] = []
+    at = 0
+    while at < len(octets):
+        starts.append(at)
+        refusal = utf8_refusal(octets, at)
+        if refusal is not None and refusal.index == at:
+            pieces.append(SUBPART)
+            at += refusal.length
+            continue
+        stop = len(octets) if refusal is None else refusal.index
+        character = octets[at:stop].decode("utf-8")[0]
+        pieces.append(character)
+        at += len(character.encode())
+    starts.append(len(octets))
+    return "".join(pieces), starts
+
+
+def test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standard_does() -> None:
+    pieces = [b"a", b"\xc3\xa9", b"\xe2\x82\xac", b"\xf0\x9f\x98\x80", b"\xef\xbf\xbd"]
+    broken = [
+        b"\x80",
+        b"\xbf",
+        b"\xc0\xaf",
+        b"\xc2",
+        b"\xe0\x80",
+        b"\xe0\xa0",
+        b"\xe2\x82",
+        b"\xed\xa0\x80",
+        b"\xed\x9f",
+        b"\xef\xbf",
+        b"\xf0\x90\x80",
+        b"\xf0\x80",
+        b"\xf3\x80",
+        b"\xf4\x8f\xbf",
+        b"\xf4\x90",
+        b"\xf5",
+        b"\xff",
+    ]
+    rng = random.Random(3629)
+    for _ in range(5000):
+        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 12)))
+        text, starts = _each_subpart(octets)
+        view = memoryview(octets)
+        assert decoded(view, 0, len(octets)) == text
+        assert [octet_index(view, 0, len(octets), i) for i in range(len(starts))] == starts
+        # A range of larger octets reads as the range alone, its index counted from their start.
+        wide = memoryview(b"\xf0\x9f\x98\x80\xff" + octets + b"\xe2\x82")
+        assert decoded(wide, 5, 5 + len(octets)) == text
+        assert octet_index(wide, 5, 5 + len(octets), len(text)) == 5 + len(octets)
+    # Octets that hold every noncharacter that might stand in for their own U+FFFD, and that hold
+    # every one but one.
+    stands_in = "".join(map(chr, range(0xFDD0, 0xFDF0))).encode()
+    for _ in range(200):
+        octets = b"".join(rng.choice(pieces + broken) for _ in range(rng.randrange(0, 12)))
+        for crowded in (stands_in + octets, stands_in.replace("\ufdd7".encode(), b"") + octets):
+            assert decoded(memoryview(crowded), 0, len(crowded)) == _each_subpart(crowded)[0]
+    # Every sequence of up to three octets of the octets that tell sequences apart.
+    alphabet = [0x00, 0x41, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBD, 0xBF, 0xC0, 0xC2, 0xDF]
+    alphabet += [0xE0, 0xE1, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xFF]
+    for first in alphabet:
+        for second in alphabet:
+            for third in alphabet:
+                octets = bytes([first, second, third, 0x80, 0xBF])
+                text, starts = _each_subpart(octets)
+                view = memoryview(octets)
+                assert decoded(view, 0, 5) == text
+                assert [octet_index(view, 0, 5, i) for i in range(len(starts))] == starts

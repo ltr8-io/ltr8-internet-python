@@ -32,10 +32,11 @@ from ._format import (
     refusals,
     set_fields,
 )
-from ._frozen import lengths, no_subclass, whole
+from ._frozen import lengths, no_subclass, real, whole
 from ._mailbox import DEFAULT_MAX_LENGTH as MAILBOX_DEFAULT
 from ._mailbox import UPPER_BOUND as MAILBOX_UPPER
 from ._mailbox import Mailbox
+from ._octets import Octets
 from ._reference import DEFAULT_MAX_LENGTH as REFERENCE_DEFAULT
 from ._reference import UPPER_BOUND as REFERENCE_UPPER
 from ._reference import Iri, fold, schemes_option
@@ -97,7 +98,7 @@ class MailboxFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "MailboxFormat",
@@ -110,7 +111,7 @@ class MailboxFormat(Format):
 
         def length(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "MailboxFormat",
@@ -217,7 +218,7 @@ class MailboxFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> Mailbox:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Mailbox:
         """
         The mailbox that the text, or the range of it, is, held to the options.
 
@@ -228,13 +229,13 @@ class MailboxFormat(Format):
         """
         return Mailbox._make(self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> Mailbox | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Mailbox | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else Mailbox._make(found)
 
     def read_value[T](
-        self, text: str, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
     ) -> T:
         """
         What ``value`` makes of the mailbox, handed by position its local part and its domain as
@@ -248,21 +249,21 @@ class MailboxFormat(Format):
         return made(value(found.local_part, found.domain))
 
     def try_read_value[T](
-        self, text: str, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
+        self, text: str | Octets, value: Callable[[str, str], T], /, pos: int = 0, endpos: int = END
     ) -> T | None:
         """As ``read_value``, with None in place of a refusal. An answer of None still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else made(value(found.local_part, found.domain))
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -270,7 +271,7 @@ class MailboxFormat(Format):
 
     @staticmethod
     def _text_of(mailbox: object) -> str:
-        if not isinstance(mailbox, Mailbox):
+        if not real(mailbox, Mailbox):
             raise TypeError(f"a Mailbox is wanted, not a {type(mailbox).__name__}")
         return str(mailbox)
 
@@ -399,7 +400,7 @@ class IriFormat(Format):
 
         def syntax(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "IriFormat",
@@ -412,7 +413,7 @@ class IriFormat(Format):
 
         def length(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "IriFormat",
@@ -427,7 +428,7 @@ class IriFormat(Format):
 
         def constraint(
             self,
-            text: str,
+            text: str | Octets,
             pos: int,
             endpos: int,
             fmt: "IriFormat",
@@ -511,7 +512,7 @@ class IriFormat(Format):
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        if not isinstance(grammar, str):
+        if not real(grammar, str):
             raise TypeError(f"grammar must be a str, not {type(grammar).__name__}")
         # A plain str, made before it is judged: a subclass's ``__eq__`` and ``__hash__`` may say
         # what they like, and are never asked.
@@ -592,7 +593,7 @@ class IriFormat(Format):
 
     # The reads.
 
-    def read(self, text: str, /, pos: int = 0, endpos: int = END) -> Iri:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Iri:
         """
         The reference that the text, or the range of it, is, held to the options.
 
@@ -603,14 +604,14 @@ class IriFormat(Format):
         """
         return Iri._make(*self._read(text, pos, endpos))
 
-    def try_read(self, text: str, /, pos: int = 0, endpos: int = END) -> Iri | None:
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> Iri | None:
         """As ``read``, with None in place of a refusal. A wrong type still raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else Iri._make(*found)
 
     def read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         value: IriValue[T],
         /,
         pos: int = 0,
@@ -629,7 +630,7 @@ class IriFormat(Format):
 
     def try_read_value[T](
         self,
-        text: str,
+        text: str | Octets,
         value: IriValue[T],
         /,
         pos: int = 0,
@@ -639,15 +640,15 @@ class IriFormat(Format):
         found = self._try(text, pos, endpos)
         return None if found is None else _parts_value(found[1], value)
 
-    def read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str:
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str:
         """The text, or the range of it, as given, a plain ``str``, where ``read`` reads it."""
         return self._read_str(text, pos, endpos)
 
-    def try_read_str(self, text: str, /, pos: int = 0, endpos: int = END) -> str | None:
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> str | None:
         """As ``read_str``, with None in place of a refusal."""
         return self._try_read_str(text, pos, endpos)
 
-    def is_valid(self, text: str, /, pos: int = 0, endpos: int = END) -> bool:
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = END) -> bool:
         """Whether a read of the text, or the range of it, would answer, and not refuse it."""
         return self._is_valid(text, pos, endpos)
 
@@ -655,7 +656,7 @@ class IriFormat(Format):
 
     @staticmethod
     def _text_of(reference: object) -> str:
-        if not isinstance(reference, Iri):
+        if not real(reference, Iri):
             raise TypeError(f"an Iri is wanted, not a {type(reference).__name__}")
         return str(reference)
 
@@ -840,6 +841,8 @@ class UriTemplateFormat(Format):
     """The library's refusal of a write: what its read's raises for the same text."""
 
     __slots__ = ("_least", "_level", "_most", "_read_refusal", "_write_refusal")
+    # A template is a text to expand, read as written, and never a protocol element of octets.
+    _reads_octets: ClassVar[bool] = False
 
     _least: int
     _most: int
@@ -967,7 +970,7 @@ class UriTemplateFormat(Format):
 
     @staticmethod
     def _text_of(template: object) -> str:
-        if not isinstance(template, UriTemplate):
+        if not real(template, UriTemplate):
             raise TypeError(f"a UriTemplate is wanted, not a {type(template).__name__}")
         return str(template)
 

@@ -2,6 +2,15 @@
 checks of a figure and of two lengths that a format's options are held to."""
 
 from operator import index
+from typing import TypeGuard
+
+
+def real[T](given: object, kind: type[T]) -> TypeGuard[T]:
+    """
+    Whether ``given`` is of ``kind`` by its own type. ``isinstance`` believes an object's
+    ``__class__``, which can claim any class, so a caller's object is never told by it.
+    """
+    return issubclass(type(given), kind)
 
 
 def no_subclass(cls: type) -> None:
@@ -28,7 +37,7 @@ def whole(name: str, given: object) -> int | None:
     if given is None:
         return None
     # A bool is an int in Python, and no number of octets, digits or bits.
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not real(given, int) or real(given, bool):
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
     # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
     # ``IntEnum`` would otherwise be shown and pickled as itself.

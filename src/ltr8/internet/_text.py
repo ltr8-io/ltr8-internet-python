@@ -15,6 +15,8 @@ from typing import Any
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
 from ._errors import Fail, InternetSyntaxError, message_of
+from ._frozen import real
+from ._octets import Octets, byte_view, decoded, is_octets, octet_index, octet_span
 
 
 def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
@@ -22,7 +24,7 @@ def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
     it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
     """
-    if not isinstance(text, str):
+    if not issubclass(type(text), str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     size = str.__len__(text)
     start = min(max(index(pos), 0), size)
@@ -56,27 +58,70 @@ def refusal[E: InternetSyntaxError[Any]](kind: type[E], fail: Fail, base: int) -
 
 
 def read[T, E: InternetSyntaxError[Any]](
-    text: str,
+    text: str | Octets,
     pos: int,
     endpos: int,
     scan: Callable[[str], T | Fail],
     kind: type[E],
+    *,
+    octets: bool = False,
 ) -> T:
     """
     What ``scan`` reads of the range, or the refusal ``kind`` that it gives, raised here, outside
-    any ``except`` block, so that no ``__context__`` holds the text.
+    any ``except`` block, so that no ``__context__`` holds the text. Where ``octets`` is true the
+    text may be octets, and an index of a refusal then counts octets.
     """
-    start, end = span(text, pos, endpos)
-    answer = scan(part(text, start, end))
+    if octets and is_octets(text):
+        view = byte_view(text)
+        try:
+            start, end = octet_span(view, pos, endpos)
+            piece = decoded(view, start, end)
+            answer = scan(piece)
+            if isinstance(answer, Fail):
+                at = None if answer.index is None else octet_index(view, start, end, answer.index)
+        finally:
+            view.release()
+        if isinstance(answer, Fail):
+            raise kind(message_of(kind, answer.reason, at), answer.reason, at)
+        return answer
+    if octets and not real(text, str):
+        raise TypeError(
+            f"the text must be a str, bytes, a bytearray or a memoryview, not {type(text).__name__}"
+        )
+    start, end = span(text, pos, endpos)  # type: ignore[arg-type]
+    answer = scan(part(text, start, end))  # type: ignore[arg-type]
     if isinstance(answer, Fail):
         raise refusal(kind, answer, start)
     return answer
 
 
-def scanned[T](text: str, pos: int, endpos: int, scan: Callable[[str], T | Fail]) -> T | None:
-    """What ``scan`` reads of the range, or None where it refuses it: no exception is made."""
-    start, end = span(text, pos, endpos)
-    answer = scan(part(text, start, end))
+def scanned[T](
+    text: str | Octets,
+    pos: int,
+    endpos: int,
+    scan: Callable[[str], T | Fail],
+    *,
+    octets: bool = False,
+) -> T | None:
+    """
+    What ``scan`` reads of the range, or None where it refuses it: no exception is made, and no
+    index is found. Where ``octets`` is true the text may be octets.
+    """
+    if octets and is_octets(text):
+        view = byte_view(text)
+        try:
+            start, end = octet_span(view, pos, endpos)
+            answer = scan(decoded(view, start, end))
+        finally:
+            view.release()
+    else:
+        if octets and not real(text, str):
+            raise TypeError(
+                "the text must be a str, bytes, a bytearray or a memoryview, "
+                f"not {type(text).__name__}"
+            )
+        start, end = span(text, pos, endpos)  # type: ignore[arg-type]
+        answer = scan(part(text, start, end))  # type: ignore[arg-type]
     return None if isinstance(answer, Fail) else answer
 
 

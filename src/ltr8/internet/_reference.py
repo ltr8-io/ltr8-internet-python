@@ -6,10 +6,10 @@ not write ``//h/p?#`` back as it was.
 
 from collections.abc import Iterable
 from types import MappingProxyType
-from typing import Any, final
+from typing import Any, cast, final
 
 from ._errors import Fail
-from ._frozen import Frozen, no_subclass
+from ._frozen import Frozen, no_subclass, real
 from ._scan_reference import Parts, scan_reference
 
 DEFAULT_MAX_LENGTH = 8192
@@ -136,11 +136,12 @@ def _remake(text: str) -> Iri:
 def schemes_option(given: object) -> tuple[str, ...] | None:
     if given is None:
         return None
-    if isinstance(given, str | bytes) or not isinstance(given, Iterable):
+    kind = type(given)
+    if issubclass(kind, str | bytes) or not issubclass(kind, Iterable):
         raise TypeError(f"schemes must be an iterable of str, not {type(given).__name__}")
     found: set[str] = set()
-    for scheme in given:
-        if not isinstance(scheme, str):
+    for scheme in cast(Iterable[object], given):
+        if not real(scheme, str):
             raise TypeError(f"schemes holds a {type(scheme).__name__}, and no str")
         found.add(fold(str.__getitem__(scheme, slice(None))))
     if not found:

@@ -4,15 +4,16 @@ by RFC 1123 and RFC 5890 to RFC 5893, over the host's Unicode, with no table of 
 """
 
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any, final
+from typing import Any, cast, final
 
 from ._address import address_text
 from ._errors import (
     Fail,
     PunycodeSyntaxError,
     punycode_limit,
+    unwritable_of,
 )
-from ._frozen import Frozen, no_subclass
+from ._frozen import Frozen, no_subclass, real
 from ._idna import (
     bidi_violation,
     character_violation,
@@ -102,9 +103,9 @@ def host_of(found: Name | bytes) -> Host:
 
 def host_text(host: Host) -> str:
     """A host's text: a name as its U-labels, an address as ``address_text`` writes it."""
-    if isinstance(host, HostName):
+    if real(host, HostName):
         return host.unicode
-    return address_text(host)
+    return address_text(cast(IPv4Address | IPv6Address, host))
 
 
 def decode_punycode(text: str, /, pos: int = 0, endpos: int = WHOLE) -> str:
@@ -139,15 +140,17 @@ def encode_punycode(text: str, /) -> str:
         TypeError: if the argument is no ``str``.
         PunycodeLimitError: if the text is of more than 256 code points, or is of fewer and its
             Punycode is of more than 256; ``index`` is ``None``.
-        ValueError: if the text holds a lone surrogate.
+        InternetTextError: if the text is of 256 code points or fewer and holds a lone surrogate,
+            whose Punycode every read refuses for the code point it decodes to; ``reason`` is
+            ``'CODE_POINT'``. It is judged before any of the text is encoded.
     """
-    if not isinstance(text, str):
+    if not real(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     plain = str.__getitem__(text, slice(None))
     if len(plain) > LONGEST:
         raise punycode_limit(None)
     if any(0xD800 <= ord(c) <= 0xDFFF for c in plain):
-        raise ValueError("the text holds a lone surrogate")
+        raise unwritable_of("CODE_POINT")
     written = encode(plain)
     if written is None or len(written) > LONGEST:
         raise punycode_limit(None)
@@ -163,7 +166,7 @@ def idna_property(character: str, /) -> str:
         TypeError: if the argument is no ``str``.
         ValueError: if it is not one code point.
     """
-    if not isinstance(character, str):
+    if not real(character, str):
         raise TypeError(f"the character must be a str, not {type(character).__name__}")
     plain = str.__getitem__(character, slice(None))
     if len(plain) != 1:
@@ -187,6 +190,6 @@ def idna_bidi_violation(label: str, /) -> int | None:
 
 
 def _label(label: str) -> str:
-    if not isinstance(label, str):
+    if not real(label, str):
         raise TypeError(f"the label must be a str, not {type(label).__name__}")
     return str.__getitem__(label, slice(None))
