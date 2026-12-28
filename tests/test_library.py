@@ -422,8 +422,27 @@ PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
     (bool, [lambda given: HostNameFormat(allow_idn=given)]),
     (ipaddress.IPv4Address, [IPV4.write, IPV4.is_writable, HOST.write, library.address_text]),
     (ipaddress.IPv6Address, [IPV6.write, HOST.write, library.address_text]),
-    (ipaddress.IPv4Network, [NETWORK4.write, NETWORK4.is_writable, library.network_text]),
-    (ipaddress.IPv6Network, [Ipv6NetworkFormat.STANDARD.write, library.network_text]),
+    (
+        ipaddress.IPv4Network,
+        [
+            NETWORK4.write,
+            NETWORK4.is_writable,
+            library.network_text,
+            lambda given: Ipv4AddressFormat(within=[given]),
+        ],
+    ),
+    (
+        ipaddress.IPv6Network,
+        [
+            Ipv6NetworkFormat.STANDARD.write,
+            library.network_text,
+            lambda given: Ipv6AddressFormat(excluding=[given]),
+        ],
+    ),
+    (
+        ipaddress.IPv6Interface,
+        [library.network_text, lambda given: Ipv6NetworkFormat(within=[given])],
+    ),
     (
         ipaddress.IPv4Interface,
         [library.network_text, lambda given: Ipv4AddressFormat(within=[given])],
