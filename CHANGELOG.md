@@ -112,10 +112,18 @@ What it must change:
   format. A subclass of `bytes` or `bytearray` is read through the built-in type's buffer, and its
   own `__buffer__` is never asked, where 1.0.0's `eui48_text` and `eui64_text` asked it. A
   released `memoryview` is the host's `ValueError` from every read, quiet read, check and write.
-- A write of an address or a network, `address_text` and `network_text` read the bits and the
-  prefix length that the host's value holds as plain `int`s, and ask no method of a caller's
-  subclass of `int` that the value was made of. Bits outside the family's range are a `ValueError`,
-  as in 1.0.0, and so is a prefix length outside it, which 1.0.0's `network_text` wrote.
+- A write of an address or a network, `address_text`, `network_text` and `HostPort` read the bits
+  and the prefix length that the host's value holds as plain `int`s, and ask no method of a
+  caller's subclass of `int` that the value was made of. Bits outside the family's range are a
+  `ValueError`, as in 1.0.0. A value that holds no bits, no prefix length, no address or no
+  network, as one made by `object.__new__`, is a `TypeError`, where 1.0.0 raised the host's
+  `AttributeError`.
+- Breaking: a network's prefix length outside 0 to the family's width, which 1.0.0's
+  `network_text` wrote, as `10.0.0.0/33` or `10.0.0.0/-1`, is a `ValueError`. Only a value set
+  past its constructor holds one: no `IPv4Network` or `IPv6Network` the host makes does.
+- `HostPort` judges an address when it is made, as its text is written: bits out of range, or no
+  bits, are refused then, where 1.0.0 refused an IPv4 address's only when the host and port was
+  written. A zone is refused when it is made, as in 1.0.0.
 - The `repr` of a value that 1.0.0 showed as its `parse` names the format's read in its place:
   `HostNameFormat.STANDARD.read('a.b')` for `HostName.parse('a.b')`, and the same of a `Mailbox`,
   a `UriTemplate` and the host of a `HostPort`. It evaluates to an equal value wherever 1.0.0's

@@ -420,7 +420,10 @@ PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
         ],
     ),
     (bool, [lambda given: HostNameFormat(allow_idn=given)]),
-    (ipaddress.IPv4Address, [IPV4.write, IPV4.is_writable, HOST.write, library.address_text]),
+    (
+        ipaddress.IPv4Address,
+        [IPV4.write, IPV4.is_writable, HOST.write, library.address_text, HostPort],
+    ),
     (ipaddress.IPv6Address, [IPV6.write, HOST.write, library.address_text]),
     (
         ipaddress.IPv4Network,
@@ -447,7 +450,7 @@ PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
         ipaddress.IPv4Interface,
         [library.network_text, lambda given: Ipv4AddressFormat(within=[given])],
     ),
-    (HostName, [NAME.write, NAME.is_writable, HOST.write]),
+    (HostName, [NAME.write, NAME.is_writable, HOST.write, lambda given: HostPort(given, 80)]),
     (HostPort, [HOST_PORT.write, HOST_PORT.is_writable]),
     (Mailbox, [MAILBOX.write, MAILBOX.is_writable]),
     (Iri, [IRI.write, IRI.is_writable]),
@@ -1088,6 +1091,13 @@ def test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_int
             TypeError, match=r"^an (IPv4Address|address) is wanted, not a Pretender$"
         ):
             posing_ask(posing)
+    for length in (33, -1):
+        outside = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=length)
+        for outside_ask in (NETWORK4.write, NETWORK4.is_writable, library.network_text):
+            with pytest.raises(
+                ValueError, match=r"^the network's prefix length is outside 0 to 32"
+            ):
+                outside_ask(outside)
     wide = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=33)
     network_asks: list[Callable[[Any], object]] = [
         NETWORK4.write,
@@ -1097,6 +1107,83 @@ def test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_int
     for network_ask in network_asks:
         with pytest.raises(ValueError, match=r"^the network's prefix length is outside 0 to 32"):
             network_ask(wide)
+
+
+class _Claiming:
+    """Mixed into a host's address, so that its ``__class__`` claims ``claimed``."""
+
+    claimed: type = object
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return self.claimed
+
+
+class V4ClaimingV6(_Claiming, ipaddress.IPv4Address):
+    claimed = ipaddress.IPv6Address
+
+
+class V6ClaimingName(_Claiming, ipaddress.IPv6Address):
+    claimed = HostName
+
+
+def test_a_host_and_port_tells_its_host_by_its_own_type() -> None:
+    # An IPv4 address whose ``__class__`` claims IPv6 is written unbracketed, as the address it
+    # is; and an IPv6 address with a zone whose ``__class__`` claims a host name is refused for
+    # its zone when the host and port is made, as any zoned address is.
+    claims_six: Any = V4ClaimingV6("1.2.3.4")
+    assert isinstance(claims_six, ipaddress.IPv6Address)
+    assert str(HostPort(claims_six, 80)) == "1.2.3.4:80"
+    assert HOST_PORT.write(HostPort(claims_six, 80)) == "1.2.3.4:80"
+    claims_name: Any = V6ClaimingName("fe80::1%eth0")
+    assert isinstance(claims_name, HostName)
+    with pytest.raises(ValueError, match=r"zone identifier"):
+        HostPort(claims_name, 80)
+    with pytest.raises(TypeError, match=r"^a host is wanted, not a Pretender$"):
+        HostPort(_pretending(HostName), 80)
+
+
+def _unset(cls: type) -> Any:
+    """A value of the host's type made past its constructor: it holds no slot."""
+    return object.__new__(cls)
+
+
+def test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context() -> None:
+    # The host raises an AttributeError reading such a value; the library reads the one slot,
+    # and refuses what holds none as it refuses a slot that holds no int.
+    v4, v6 = _unset(ipaddress.IPv4Address), _unset(ipaddress.IPv6Address)
+    n4, n6 = _unset(ipaddress.IPv4Network), _unset(ipaddress.IPv6Network)
+    i4, i6 = _unset(ipaddress.IPv4Interface), _unset(ipaddress.IPv6Interface)
+    within4, within6 = Ipv4AddressFormat(within=["0.0.0.0/0"]), Ipv6AddressFormat(within=["::/0"])
+    net6 = Ipv6NetworkFormat.STANDARD
+    asks: list[tuple[Callable[[Any], object], Any]] = [
+        *((ask, v4) for ask in (IPV4.write, IPV4.is_writable, within4.write, within4.is_writable)),
+        *((ask, v6) for ask in (IPV6.write, IPV6.is_writable, within6.write, within6.is_writable)),
+        *((ask, address) for address in (v4, v6) for ask in (
+            library.address_text, HOST.write, HOST.is_writable, HostPort,
+        )),
+        *((ask, n4) for ask in (library.network_text, NETWORK4.write, NETWORK4.is_writable)),
+        *((ask, n6) for ask in (library.network_text, net6.write, net6.is_writable)),
+        (lambda network: Ipv4NetworkFormat(within=[network]), n4),
+        (lambda network: Ipv6NetworkFormat(within=[network]), n6),
+        *((library.network_text, interface) for interface in (i4, i6)),
+        (lambda interface: Ipv4AddressFormat(within=[interface]), i4),
+        (lambda interface: Ipv6AddressFormat(within=[interface]), i6),
+    ]  # fmt: skip
+    assert len(asks) == 28
+    held_nothing = (
+        r"^the (address|network) holds (nothing|no address)|^the interface holds no network"
+    )
+    for ask, value in asks:
+        with pytest.raises(TypeError, match=held_nothing) as refused:
+            ask(value)
+        assert refused.value.__context__ is None
+        assert refused.value.__cause__ is None
+    # A network that holds its address but no prefix length is refused for the prefix length.
+    no_length = _unset(ipaddress.IPv4Network)
+    no_length.network_address = ipaddress.IPv4Address("10.0.0.0")
+    with pytest.raises(TypeError, match=r"^the network holds nothing, and no prefix length$"):
+        library.network_text(no_length)
 
 
 class HostileBytearray(bytearray):

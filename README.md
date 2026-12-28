@@ -205,6 +205,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
 | `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
+| `network_text` of a network whose prefix length is outside 0 to the family's width, which only a value set past its constructor holds: written, as `10.0.0.0/33` | a `ValueError` |
 | `eui48_text`, `eui64_text` of a `memoryview` of wider items, written in the host's byte order, or of no one run | a `TypeError` from `write` and `is_writable`, as from a read: code writes `bytes` of the octets meant |
 
 Kept, since no format's call equals them: `parse_ipv4_network`, `parse_ipv6_network`, their
@@ -241,10 +242,11 @@ a format refuses them; and `address_text`.
   through the built-in type's own methods and buffer: a subclass of `str`, `bytes`, `bytearray` or
   `int` is read as the plain value, and none of its own methods is asked, its `__buffer__` among
   them. The bits and the prefix length that an `ipaddress` value holds are read as plain `int`s
-  too. The one exception is the host's: the view of a `bytearray` subclass is `bytearray`'s own,
-  but the host calls the subclass's `__release_buffer__` as the read releases it. What that raises
-  goes to `sys.unraisablehook`, the view is released all the same, and the read answers as it
-  would have.
+  too, and a value that holds none, made past its constructor by `object.__new__`, is a
+  `TypeError`, as one that holds no `int` is. The one exception is the host's: the view of a
+  `bytearray` subclass is `bytearray`'s own, but the host calls the subclass's `__release_buffer__`
+  as the read releases it. What that raises goes to `sys.unraisablehook`, the view is released all
+  the same, and the read answers as it would have.
 - **A released `memoryview` is the host's `ValueError`**, `operation forbidden on released
   memoryview object`, from a read, a quiet read, a check and a write alike: a caller's fault, as a
   wrong type is, and no refusal of the library's. `try_read` and `is_valid` raise it.

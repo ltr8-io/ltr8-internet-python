@@ -8,7 +8,7 @@ from collections.abc import Callable
 from ipaddress import IPv4Address, IPv6Address
 from typing import Any, ClassVar, Protocol, cast, final
 
-from ._address import SCOPE, address_text, is_plain_address
+from ._address import address_text, is_plain_address, scope_of
 from ._errors import (
     Constraint,
     Fail,
@@ -285,7 +285,7 @@ def _host_text(host: object) -> str | None:
         return host.unicode
     if not is_plain_address(host):
         raise TypeError(f"a host is wanted, not a {type(host).__name__}")
-    if real(host, IPv6Address) and SCOPE(host) is not None:
+    if real(host, IPv6Address) and scope_of(host) is not None:
         return None
     if real(host, IPv4Address) or real(host, IPv6Address):
         return address_text(host)

@@ -269,7 +269,10 @@ broken.
 - **The bits and the prefix length a host's address or network holds are read as plain `int`s**,
   by the host's own readers and `int.__index__`, so that no method of a caller's subclass of `int`
   is asked, and a slot outside the family's range is a `ValueError`
-  (`::test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints`).
+  (`::test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints`). A value
+  that holds no slot is a `TypeError` with no context
+  (`::test_a_host_value_that_holds_no_slot_is_a_type_error_with_no_context`), and a `HostPort`
+  tells its host by its own type (`::test_a_host_and_port_tells_its_host_by_its_own_type`).
 - **A named option is judged as a plain `str`, and held as one**, so that a subclass's `__eq__` and
   `__hash__` are never asked (`::test_a_named_option_is_judged_as_a_plain_str_and_held_as_one`).
   A boolean option of `None` is unset, as in 1.0.0

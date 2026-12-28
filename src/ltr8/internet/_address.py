@@ -24,11 +24,41 @@ from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
 from ._text import WHOLE, read, scanned
 
-SCOPE = cast(Any, IPv6Address).scope_id.fget
-# The host's own readers of the int an address holds and of a network's prefix length. The host
-# keeps the int it was given, which may be a caller's subclass, so each is made a plain int first.
+# The host's own readers of the int an address holds, of its zone and of a network's prefix
+# length. The host keeps the int it was given, which may be a caller's subclass, so each is made a
+# plain int first. A value made past its constructor, as by ``object.__new__``, holds no slot.
 _HELD_BITS = cast(Any, IPv4Address).__int__
+_HELD_SCOPE = cast(Any, IPv6Address).scope_id.fget
 _HELD_PREFIX = cast(Any, IPv4Network).prefixlen.fget
+
+
+def _held(read: Callable[[Any], object], value: object) -> object:
+    """What the host's reader answers of the one slot it reads, or None where the slot is unset."""
+    try:
+        return read(value)
+    except AttributeError:
+        return None
+
+
+def _what(held: object) -> str:
+    return "nothing" if held is None else f"a {type(held).__name__}"
+
+
+def scope_of(address: object) -> object:
+    """An IPv6 address's zone, or None. A slot unset is no zone; its bits refuse it after."""
+    return _held(_HELD_SCOPE, address)
+
+
+def address_in(network: object) -> object:
+    """A network's address, or a ``TypeError`` where the network holds none."""
+    held = _held(_network_address, network)
+    if held is None:
+        raise TypeError("the network holds no address")
+    return held
+
+
+def _network_address(network: Any) -> object:
+    return network.network_address
 
 
 def bits_of(address: object, width: int) -> int:
@@ -40,9 +70,9 @@ def bits_of(address: object, width: int) -> int:
     family = IPv4Address if width == IPV4_WIDTH else IPv6Address
     if not issubclass(type(address), family):
         raise TypeError(f"an {family.__name__} is wanted, not a {type(address).__name__}")
-    held = _HELD_BITS(address)
-    if not issubclass(type(held), int):
-        raise TypeError(f"the address holds a {type(held).__name__}, and no int")
+    held = _held(_HELD_BITS, address)
+    if not real(held, int):
+        raise TypeError(f"the address holds {_what(held)}, and no int")
     number = int.__index__(held)
     if not 0 <= number < 1 << width:
         raise ValueError(f"the address's bits are outside 0 to 2^{width} - 1")
@@ -61,9 +91,9 @@ def packed6(address: object) -> bytes:
 
 def prefix_of(network: object, width: int) -> int:
     """A network's prefix length as a plain ``int``, refused outside 0 to ``width``."""
-    held = _HELD_PREFIX(network)
-    if not issubclass(type(held), int):
-        raise TypeError(f"the network holds a {type(held).__name__}, and no prefix length")
+    held = _held(_HELD_PREFIX, network)
+    if not real(held, int):
+        raise TypeError(f"the network holds {_what(held)}, and no prefix length")
     length = int.__index__(held)
     if not 0 <= length <= width:
         raise ValueError(f"the network's prefix length is outside 0 to {width}")
@@ -177,7 +207,7 @@ def address_text(address: IPv4Address | IPv6Address, /) -> str:
     if real(address, IPv4Address):
         return ".".join(str(octet) for octet in packed4(address))
     if real(address, IPv6Address):
-        if SCOPE(address) is not None:
+        if scope_of(address) is not None:
             raise ValueError("an address with a zone identifier is no address of the library")
         return text6(packed6(address))
     raise TypeError(f"an address is wanted, not a {type(address).__name__}")
@@ -220,7 +250,8 @@ def network_text(network: IPNetwork, /) -> str:
         return f"{address_text(address_of(network))}/{prefix_of(base, _width(base))}"
     if real(network, IPv4Network) or real(network, IPv6Network):
         width = _width(network)
-        return f"{address_text(network.network_address)}/{prefix_of(network, width)}"
+        address = cast(IPv4Address | IPv6Address, address_in(network))
+        return f"{address_text(address)}/{prefix_of(network, width)}"
     raise TypeError(f"a network is wanted, not a {type(network).__name__}")
 
 
@@ -229,6 +260,13 @@ def _width(network: IPv4Network | IPv6Network) -> int:
 
 
 def network_of(interface: IPv4Interface | IPv6Interface) -> IPv4Network | IPv6Network:
+    held = _held(_interface_network, interface)
+    if held is None:
+        raise TypeError("the interface holds no network")
+    return cast(IPv4Network | IPv6Network, held)
+
+
+def _interface_network(interface: Any) -> object:
     return interface.network
 
 
@@ -236,7 +274,7 @@ def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Ad
     # The address, apart from the interface: its octets and its zone are the base type's.
     if real(interface, IPv4Interface):
         return IPv4Address(packed4(interface))
-    scope = SCOPE(interface)
+    scope = scope_of(interface)
     if scope is not None:
         raise ValueError("an address with a zone identifier is no address of the library")
     return IPv6Address(packed6(interface))
@@ -244,7 +282,7 @@ def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Ad
 
 def unzoned(network: IPv4Network | IPv6Network) -> None:
     # The host's IPv6Network holds a zone in its address, as IPv6Network("fe80::%eth0/64") does.
-    if real(network, IPv6Network) and SCOPE(network.network_address) is not None:
+    if real(network, IPv6Network) and scope_of(address_in(network)) is not None:
         raise ValueError("a network with a zone identifier is no network of the library")
 
 
@@ -288,7 +326,7 @@ def _net_of(name: str, item: object, width: int) -> Net:
         raise TypeError(f"{name} holds a {type(item).__name__}, and no network")
     if found.max_prefixlen != width:
         raise ValueError(f"{name} holds a network of the other family")
-    return bits_of(found.network_address, width), prefix_of(found, width)
+    return bits_of(address_in(found), width), prefix_of(found, width)
 
 
 def _masked(number: int, length: int, width: int) -> Net:

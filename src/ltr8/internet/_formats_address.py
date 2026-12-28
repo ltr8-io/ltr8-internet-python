@@ -9,8 +9,8 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Protocol, final
 
 from ._address import (
-    SCOPE,
     Net,
+    address_in,
     as_networks,
     bits_of,
     given_networks,
@@ -21,6 +21,7 @@ from ._address import (
     packed4,
     packed6,
     prefix_of,
+    scope_of,
     text6,
 )
 from ._errors import (
@@ -799,7 +800,7 @@ class Ipv6AddressFormat(_Address):
         """RFC 5952's text of the address, or None where it has a zone identifier."""
         if not real(address, IPv6Address) or not is_plain_address(address):
             raise TypeError(f"an IPv6Address is wanted, not a {type(address).__name__}")
-        if SCOPE(address) is not None:
+        if scope_of(address) is not None:
             return None
         return text6(packed6(address))
 
@@ -1190,7 +1191,7 @@ class Ipv4NetworkFormat(_Network):
     def _text_of(network: object) -> str:
         if not real(network, IPv4Network):
             raise TypeError(f"an IPv4Network is wanted, not a {type(network).__name__}")
-        address = bits_of(network.network_address, IPV4_WIDTH)
+        address = bits_of(address_in(network), IPV4_WIDTH)
         return f"{_dotted(address)}/{prefix_of(network, IPV4_WIDTH)}"
 
     def write(self, network: IPv4Network, /) -> str:
@@ -1476,8 +1477,8 @@ class Ipv6NetworkFormat(_Network):
     def _text_of(network: object) -> str | None:
         if not real(network, IPv6Network):
             raise TypeError(f"an IPv6Network is wanted, not a {type(network).__name__}")
-        address = network.network_address
-        if SCOPE(address) is not None:
+        address = address_in(network)
+        if scope_of(address) is not None:
             return None
         return f"{text6(packed6(address))}/{prefix_of(network, IPV6_WIDTH)}"
 

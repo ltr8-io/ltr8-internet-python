@@ -11,7 +11,7 @@ from ._errors import (
     HostSyntaxError,
     message_of,
 )
-from ._frozen import Frozen, no_subclass, whole
+from ._frozen import Frozen, no_subclass, real, whole
 from ._name import Host, HostName, host_text
 
 _LARGEST = 65535
@@ -44,10 +44,12 @@ class HostPort(Frozen):
         no_subclass(cls)
 
     def __init__(self, host: Host, port: int | None = None) -> None:
-        if not (isinstance(host, HostName) or is_plain_address(host)):
+        if not (real(host, HostName) or is_plain_address(host)):
             raise TypeError(f"a host is wanted, not a {type(host).__name__}")
-        if isinstance(host, IPv6Address):
-            address_text(host)
+        if not real(host, HostName):
+            # An address is judged as its text is written: a zone, bits out of range or a value
+            # that holds none are refused here, and not when the host and port is written.
+            address_text(host)  # type: ignore[arg-type]
         object.__setattr__(self, "_host", host)
         object.__setattr__(self, "_port", check_port("port", port))
 
@@ -63,7 +65,7 @@ class HostPort(Frozen):
 
     def __str__(self) -> str:
         host = host_text(self._host)
-        if isinstance(self._host, IPv6Address):
+        if real(self._host, IPv6Address):
             host = f"[{host}]"
         return host if self._port is None else f"{host}:{self._port}"
 
