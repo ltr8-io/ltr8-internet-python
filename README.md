@@ -427,11 +427,7 @@ policy in full.
 ## Origin
 
 This port was written from the hub's documents, its conformance suite, and the text of the RFCs
-above, and from no other port's code. After its answers passed the suite they were set beside the
-Java, TypeScript and Rust ports' over 93,371 texts of the hub's formats, and over 2,223,878
-host names. The answers were the same, but for the code points that the hosts' Unicode versions
-assign differently, and four labels that the Rust port gives another Bidi class. Like every port
-of the project, it knows nothing of TSON and is useful without it.
+above. Like every port of the project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 

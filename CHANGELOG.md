@@ -5,9 +5,9 @@ port; its patch is this port's own.
 
 ## Unreleased
 
-The parsers become formats, each of which reads its type and writes it, as the Java port's `main`
-has them for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names. Every answer of
-a read of a `str` is the answer 1.0.0 gave, but the count a length refusal now carries.
+The parsers become formats, each of which reads its type and writes it
+(ltr8-io/ltr8-io-standards#99). Against 1.0.0 it removes released names. Every answer of a read of
+a `str` is the answer 1.0.0 gave, but the count a length refusal now carries.
 
 What a caller of 1.0.0 loses:
 
