@@ -1128,6 +1128,27 @@ class V6ClaimingName(_Claiming, ipaddress.IPv6Address):
     claimed = HostName
 
 
+def test_a_host_and_port_of_an_ipv4_and_an_ipv6_address_of_the_same_bits_are_unequal() -> None:
+    # A host and port holds an address as its family and its bits, as the host's ``__eq__`` has
+    # it: the same bits of the two families are two hosts.
+    for bits in (0, 1, 2**32 - 1):
+        four = HostPort(ipaddress.IPv4Address(bits), 1)
+        six = HostPort(ipaddress.IPv6Address(bits), 1)
+        assert four != six
+        assert (four == six) is False
+        assert len({four, six}) == 2
+        keyed = {four: "four", six: "six"}
+        assert keyed[four] == "four"
+        assert keyed[six] == "six"
+        assert repr(four) == f"HostPort(IPv4Address('{ipaddress.IPv4Address(bits)}'), 1)"
+        assert (
+            repr(six)
+            == f"HostPort(IPv6Address('{library.address_text(ipaddress.IPv6Address(bits))}'), 1)"
+        )
+        assert four == HostPort(ipaddress.IPv4Address(bits), 1)
+        assert six == HostPort(ipaddress.IPv6Address(bits), 1)
+
+
 def test_a_host_and_port_tells_its_host_by_its_own_type() -> None:
     # An IPv4 address whose ``__class__`` claims IPv6 is written unbracketed, as the address it
     # is; and an IPv6 address with a zone whose ``__class__`` claims a host name is refused for
@@ -1359,13 +1380,41 @@ def _descriptor_liar(base: type) -> Any:
     return type("DescriptorLiar", (base,), lies)
 
 
+_LIES: dict[str, object] = {
+    "network_address": ipaddress.IPv4Address("9.9.9.8"),
+    "netmask": ipaddress.IPv4Address("255.255.255.252"),
+    "_prefixlen": 30,
+    "network": ipaddress.IPv4Network("9.9.9.8/30"),
+}
+
+
+def _lying(name: str, answer: Callable[..., Any]) -> Callable[..., Any]:
+    def ask(self: object, *args: object, **kwargs: object) -> Any:
+        _ASKS.append(f"dict.{name}")
+        return answer(*args)
+
+    return ask
+
+
 class _RecordingDict(dict[Any, Any]):
-    """An instance dict of a caller's, set past the host: each lookup of its own records."""
+    """
+    An instance dict of a caller's, set past the host: each of its own methods records, and
+    answers other fields than it holds.
+    """
 
     locals().update(
-        {name: _recorded(name) for name in ("__getitem__", "get", "__contains__", "__missing__")}
+        {
+            "items": _lying("items", lambda: list(_LIES.items())),
+            "__iter__": _lying("__iter__", lambda: iter(_LIES)),
+            "keys": _lying("keys", lambda: list(_LIES)),
+            "values": _lying("values", lambda: list(_LIES.values())),
+            "__len__": _lying("__len__", lambda: len(_LIES)),
+            "__contains__": _lying("__contains__", lambda name: name in _LIES),
+            "get": _lying("get", lambda name, default=None: _LIES.get(name, default)),
+            "__getitem__": _lying("__getitem__", lambda name: _LIES[name]),
+            "__missing__": _lying("__missing__", lambda name: _LIES[name]),
+        }
     )
-    armed = True
 
 
 class _LyingKey(str):
@@ -1511,7 +1560,7 @@ def test_a_host_values_instance_dict_is_read_by_dicts_own_items(kind: str) -> No
     fields = vars(base)["__dict__"]
     liar = _attribute_liar(base)
     recording = liar(_TEXTS[kind])
-    fields.__set__(recording, _RecordingDict(fields.__get__(recording)))
+    fields.__set__(recording, _RecordingDict(dict.items(fields.__get__(recording))))
     _held_alike(kind, recording)
     keyed = liar(_TEXTS[kind])
     held = dict(fields.__get__(keyed))
