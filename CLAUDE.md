@@ -260,6 +260,7 @@ broken.
   never by `isinstance`, which believes `__class__`; each `__eq__` tells the other by
   `type(other) is`
   (`::test_a_type_is_told_by_the_objects_own_type_and_not_by_its_claim`,
+  `::test_an_object_of_one_type_that_claims_another_is_taken_as_what_it_is`,
   `::test_a_value_and_a_format_are_unequal_to_an_object_that_claims_their_class`). Octets of a
   subclass are read through the built-in type's buffer, and a `bytearray` subclass's
   `__release_buffer__` is the host's one call of its own

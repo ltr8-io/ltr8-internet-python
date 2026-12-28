@@ -1143,6 +1143,87 @@ def test_a_host_and_port_tells_its_host_by_its_own_type() -> None:
         HostPort(_pretending(HostName), 80)
 
 
+class V4ClaimingInterface(_Claiming, ipaddress.IPv4Address):
+    claimed = ipaddress.IPv4Interface
+
+
+class V6ClaimingInterface(_Claiming, ipaddress.IPv6Address):
+    claimed = ipaddress.IPv6Interface
+
+
+class V6ClaimingV4(_Claiming, ipaddress.IPv6Address):
+    claimed = ipaddress.IPv4Address
+
+
+class V4ClaimingName(_Claiming, ipaddress.IPv4Address):
+    claimed = HostName
+
+
+class Net6ClaimingNet4(_Claiming, ipaddress.IPv6Network):
+    claimed = ipaddress.IPv4Network
+
+
+class Interface6ClaimingInterface4(_Claiming, ipaddress.IPv6Interface):
+    claimed = ipaddress.IPv4Interface
+
+
+class ListClaimingStr(_Claiming, list[str]):
+    claimed = str
+
+
+class IntClaimingBool(_Claiming, int):
+    claimed = bool
+
+
+class BytesClaimingStr(_Claiming, bytes):
+    claimed = str
+
+
+class HostileBytesClaimingStr(_Claiming, HostileBytes):
+    claimed = str
+
+
+def test_an_object_of_one_type_that_claims_another_is_taken_as_what_it_is() -> None:
+    # Each is of a type the library takes, and its ``__class__`` claims another: each check of
+    # its type, told by ``isinstance``, would take it as what it claims.
+    assert IPV4.write(V4ClaimingInterface("1.2.3.4")) == "1.2.3.4"
+    assert IPV6.write(V6ClaimingInterface("::1")) == "::1"
+    assert library.address_text(V6ClaimingV4("::1")) == "::1"
+    assert library.network_text(Net6ClaimingNet4("2001:db8::/64")) == "2001:db8::/64"
+    assert library.network_text(Interface6ClaimingInterface4("2001:db8::1/64")) == "2001:db8::1/64"
+    assert str(HostPort(V4ClaimingName("1.2.3.4"), 80)) == "1.2.3.4:80"
+    networks = ListClaimingStr(["10.0.0.0/8"])
+    assert Ipv4AddressFormat(within=networks) == Ipv4AddressFormat(within=["10.0.0.0/8"])
+    assert IriFormat(schemes=ListClaimingStr(["http"])).schemes == ("http",)
+    assert TEMPLATE.read("{a}").expand({"a": ListClaimingStr(["x", "y"])}) == "x,y"
+    assert EUI48.write_int(IntClaimingBool(5)) == "00-00-00-00-00-05"
+    assert IriFormat(max_length=IntClaimingBool(10)).max_length == 10
+    # Octets whose ``__class__`` claims a ``str`` are read as octets: their index counts octets,
+    # their count is taken through ``bytes``'s buffer, and a host's cause is found among them.
+    assert IPV4.read(BytesClaimingStr(b"1.2.3.4")) == ipaddress.IPv4Address("1.2.3.4")
+    assert parse_ipv4_network(BytesClaimingStr(b"10.0.0.1/8")) == ipaddress.IPv4Interface(
+        "10.0.0.1/8"
+    )
+    assert library.is_ipv4_network(BytesClaimingStr(b"10.0.0.1/8"))
+    with pytest.raises(library.IriSyntaxError) as at_octet:
+        IRI.read(BytesClaimingStr("s:/\u00e9 ".encode()))
+    assert at_octet.value.index == 5
+    with pytest.raises(library.IriConstraintError) as counted:
+        IriFormat(max_length=3).read(HostileBytesClaimingStr(b"s:/abc"))
+    assert counted.value.count == 6
+    with pytest.raises(library.HostPortSyntaxError) as host_refused:
+        HOST_PORT.read(BytesClaimingStr(b"[::g]:80"))
+    assert host_refused.value.__cause__ is not None
+    # An object that claims a ``str`` and is none is refused with the message of the call it is
+    # given to, and not of a later check.
+    with pytest.raises(TypeError, match=r"^the text must be a str, not Pretender$"):
+        IPV4.write_str(_pretending(str))
+    either = r"^the text must be a str, bytes, a bytearray or a memoryview, not Pretender$"
+    for network_read in (parse_ipv4_network, library.is_ipv4_network):
+        with pytest.raises(TypeError, match=either):
+            network_read(_pretending(str))
+
+
 def _unset(cls: type) -> Any:
     """A value of the host's type made past its constructor: it holds no slot."""
     return object.__new__(cls)
