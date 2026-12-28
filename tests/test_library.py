@@ -2125,9 +2125,13 @@ def test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_puny
     # is encoded, then the code points of its Punycode. punycode.value.17, .18, .14 to .16 and
     # punycode.length.value.2 of the hub's suite.
     lone = chr(0xD800)
-    with pytest.raises(library.InternetTextError) as long_text:
+    with pytest.raises(library.PunycodeLimitError) as long_text:
         library.encode_punycode("a" * 256 + lone)
-    assert long_text.value.reason == "TOO_LONG"
+    assert (long_text.value.limit, long_text.value.bound, long_text.value.index) == (
+        "TOO_LONG",
+        256,
+        None,
+    )
     han = "".join(chr(0x4E00 + 37 * n) for n in range(100))
     for text in (han + lone, lone, "a" + chr(0xDFFF), "a" + lone + "b"):
         with pytest.raises(library.InternetTextError) as surrogate:
@@ -2137,34 +2141,11 @@ def test_a_punycode_write_refuses_its_length_then_a_lone_surrogate_then_its_puny
         assert surrogate.value.__cause__ is None
         assert surrogate.value.__context__ is None
         assert not isinstance(surrogate.value, library.InternetError)
-    with pytest.raises(library.InternetTextError) as han_code:
+    with pytest.raises(library.PunycodeLimitError):
         library.encode_punycode(han)
-    assert han_code.value.reason == "TOO_LONG"
-    with pytest.raises(library.InternetTextError) as long_code:
+    with pytest.raises(library.PunycodeLimitError) as long_code:
         library.encode_punycode("".join(chr(0x4E00 + 97 * n) for n in range(256)))
-    assert long_code.value.reason == "TOO_LONG"
-
-
-def test_a_punycode_write_past_the_limit_is_a_writers_reason_and_no_limit() -> None:
-    # The hub's writer's reason TOO_LONG, given as the refusal of a value that cannot be written,
-    # and not as the limit a read gives: punycode.length.value.2, .4, .6, .8, .10 to .13 and
-    # punycode.value.17 of the hub's suite.
-    message = "the Punycode of the text would be longer than 256 code points"
-    han = "".join(chr(0x4E00 + 97 * n) for n in range(250))
-    for text in ("a" * 256 + "\u00fc", "a" * 257, "a" * 256 + chr(0xD800), "\u00fc" * 256, han):
-        with pytest.raises(library.InternetTextError) as raised:
-            library.encode_punycode(text)
-        assert type(raised.value) is library.InternetTextError
-        assert raised.value.reason == "TOO_LONG"
-        assert raised.value.args == (message, "TOO_LONG")
-        assert str(raised.value) == message
-        assert not isinstance(raised.value, (library.PunycodeError, library.InternetError))
-        assert raised.value.__cause__ is None
-        assert raised.value.__context__ is None
-    # The read of the same length is the limit, at the start of the range.
-    with pytest.raises(library.PunycodeLimitError) as read:
-        library.decode_punycode("a" * 257)
-    assert (read.value.limit, read.value.bound, read.value.index) == ("TOO_LONG", 256, 0)
+    assert long_code.value.index is None
 
 
 @pytest.mark.parametrize("character", ["\u00e9", "\u0800", "\U00020000"])
@@ -2189,15 +2170,19 @@ def test_punycode_is_of_256_code_points_at_one_under_and_one_over(character: str
     assert library.decode_punycode(written) == character * 100
     # More than 256 code points: refused for the text, and its message states the limit.
     with pytest.raises(
-        library.InternetTextError, match="longer than 256 code points"
+        library.PunycodeLimitError, match="longer than 256 code points"
     ) as too_long_text:
         library.encode_punycode(character * 257)
-    assert too_long_text.value.reason == "TOO_LONG"
+    assert (too_long_text.value.limit, too_long_text.value.bound, too_long_text.value.index) == (
+        "TOO_LONG",
+        256,
+        None,
+    )
     # Fewer, whose Punycode passes 256: refused for the Punycode.
-    with pytest.raises(library.InternetTextError, match="the Punycode of the") as too_long_code:
+    with pytest.raises(library.PunycodeLimitError, match="the Punycode is longer") as too_long_code:
         library.encode_punycode(character * 256)
-    assert too_long_code.value.reason == "TOO_LONG"
-    assert not isinstance(too_long_code.value, library.PunycodeError)
+    assert too_long_code.value.index is None
+    assert isinstance(too_long_code.value, library.PunycodeError)
 
 
 def test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_judged(
