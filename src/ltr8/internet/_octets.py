@@ -8,7 +8,7 @@ UTF-8, and nothing calls a library: a quiet read makes no exception.
 
 import re
 from operator import index
-from typing import TypeAlias
+from typing import TypeAlias, TypeGuard
 
 Octets: TypeAlias = bytes | bytearray | memoryview
 
@@ -17,17 +17,29 @@ Octets: TypeAlias = bytes | bytearray | memoryview
 SUBPART = "\udcff"
 
 
-def is_octets(text: object) -> bool:
+def is_octets(text: object) -> TypeGuard[Octets]:
     """Whether the text is octets, of a type a read takes."""
-    return isinstance(text, bytes | bytearray | memoryview)
+    # By the object's own type, which its ``__class__`` cannot claim.
+    return issubclass(type(text), bytes | bytearray | memoryview)
 
 
 def byte_view(octets: Octets) -> memoryview:
     """
     The octets as one view of bytes, which the caller releases, so that a ``bytearray`` can be
-    resized after a read, a refused one among them.
+    resized after a read, a refused one among them. The view of a subclass of ``bytes`` or of
+    ``bytearray`` is the built-in type's own, and never the subclass's ``__buffer__``; the host
+    still calls a ``bytearray`` subclass's ``__release_buffer__`` when the view is released.
     """
-    whole = memoryview(octets)
+    # From Python 3.12 ``memoryview`` asks a subclass's own ``__buffer__``, so a subclass's view
+    # is the built-in type's, of flags 0, ``inspect.BufferFlags.SIMPLE``. No class extends
+    # ``memoryview``.
+    kind = type(octets)
+    if kind is bytes or kind is bytearray or kind is memoryview:
+        whole = memoryview(octets)
+    elif issubclass(kind, bytes):
+        whole = bytes.__buffer__(octets, 0)  # type: ignore[arg-type]
+    else:
+        whole = bytearray.__buffer__(octets, 0)  # type: ignore[arg-type]
     if not whole.c_contiguous:
         whole.release()
         raise TypeError("the octets must be one run of bytes")
@@ -113,7 +125,7 @@ def range_text(text: object, pos: int, endpos: int) -> str | None:
     """The text that the range of octets reads as, or None where ``text`` is no octets."""
     if not is_octets(text):
         return None
-    view = byte_view(text)  # type: ignore[arg-type]
+    view = byte_view(text)
     try:
         start, end = octet_span(view, pos, endpos)
         return decoded(view, start, end)

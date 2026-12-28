@@ -237,6 +237,17 @@ a format refuses them; and `address_text`.
   only where a read refuses. `read_str` of octets answers the `str` they are. A `memoryview` of
   one-octet items of another format, or of more dimensions, is read as its octets; one of wider
   items, or not one run, is a `TypeError`. An EUI's `write` takes a view as a read does.
+- **A caller's object is told by its own type**, never by what its `__class__` claims, and is read
+  through the built-in type's own methods and buffer: a subclass of `str`, `bytes`, `bytearray` or
+  `int` is read as the plain value, and none of its own methods is asked, its `__buffer__` among
+  them. The bits and the prefix length that an `ipaddress` value holds are read as plain `int`s
+  too. The one exception is the host's: the view of a `bytearray` subclass is `bytearray`'s own,
+  but the host calls the subclass's `__release_buffer__` as the read releases it. What that raises
+  goes to `sys.unraisablehook`, the view is released all the same, and the read answers as it
+  would have.
+- **A released `memoryview` is the host's `ValueError`**, `operation forbidden on released
+  memoryview object`, from a read, a quiet read, a check and a write alike: a caller's fault, as a
+  wrong type is, and no refusal of the library's. `try_read` and `is_valid` raise it.
 - **A zone identifier is refused** wherever a value is taken. `IPv6Address("fe80::1%eth0")` and
   `IPv6Network("fe80::%eth0/64")` are valid `ipaddress` values: a format's write refuses them as
   unwritable, and `address_text`, `network_text`, `HostPort` and the networks of a format's options

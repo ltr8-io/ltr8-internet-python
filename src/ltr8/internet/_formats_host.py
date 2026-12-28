@@ -6,7 +6,7 @@ under one set of options.
 
 from collections.abc import Callable
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any, ClassVar, Protocol, final
+from typing import Any, ClassVar, Protocol, cast, final
 
 from ._address import SCOPE, address_text, is_plain_address
 from ._errors import (
@@ -33,7 +33,7 @@ from ._format import (
     refusals,
     set_fields,
 )
-from ._frozen import no_subclass
+from ._frozen import no_subclass, real
 from ._hostport import HostPort, check_port, host_port_error
 from ._name import Host, HostName, host_of
 from ._octets import Octets, range_text
@@ -223,7 +223,7 @@ class HostNameFormat(Format):
 
     @staticmethod
     def _text_of(name: object) -> str:
-        if not isinstance(name, HostName):
+        if not real(name, HostName):
             raise TypeError(f"a HostName is wanted, not a {type(name).__name__}")
         return name.unicode
 
@@ -281,13 +281,13 @@ def _host_value[T](
 
 def _host_text(host: object) -> str | None:
     """A host's text, an IPv6 address unbracketed, or None where it has a zone identifier."""
-    if isinstance(host, HostName):
+    if real(host, HostName):
         return host.unicode
     if not is_plain_address(host):
         raise TypeError(f"a host is wanted, not a {type(host).__name__}")
-    if isinstance(host, IPv6Address) and SCOPE(host) is not None:
+    if real(host, IPv6Address) and SCOPE(host) is not None:
         return None
-    if isinstance(host, IPv4Address | IPv6Address):
+    if real(host, IPv4Address) or real(host, IPv6Address):
         return address_text(host)
     raise AssertionError("a plain address is of one of the two families")
 
@@ -747,7 +747,7 @@ class HostPortFormat(Format):
 
     @staticmethod
     def _text_of(host_port: object) -> str:
-        if not isinstance(host_port, HostPort):
+        if not real(host_port, HostPort):
             raise TypeError(f"a HostPort is wanted, not a {type(host_port).__name__}")
         return str(host_port)
 
@@ -816,9 +816,10 @@ class _HostPortReadRefusal(LibraryReadRefusal):
         if reason in ("HOST", "HOST_TOO_LONG"):
             # The host's own reason is the scan's, read again from the range: the refusal is
             # handed the text, and holds nothing of it.
-            if isinstance(text, str):
-                start, end = span(text, pos, endpos)
-                piece: str | None = part(text, start, end)
+            if issubclass(type(text), str):
+                plain = cast(str, text)
+                start, end = span(plain, pos, endpos)
+                piece: str | None = part(plain, start, end)
             else:
                 piece = range_text(text, pos, endpos)
             found = None if piece is None else scan_host_port(piece)

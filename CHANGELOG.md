@@ -106,6 +106,12 @@ What it must change:
   constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
   four, or reads `error.constraint`, `error.bound` and `error.count`. The other constraint errors'
   `args` are 1.0.0's two.
+- A caller's object is told by its own type, and never by its `__class__`: one that claims a `str`,
+  octets, an `int`, an `ipaddress` value or a value of the library's, and is none, is a
+  `TypeError` from every read, write, option and function, and is unequal to every value and
+  format. A subclass of `bytes` or `bytearray` is read through the built-in type's buffer, and its
+  own `__buffer__` is never asked, where 1.0.0's `eui48_text` and `eui64_text` asked it. A
+  released `memoryview` is the host's `ValueError` from every read, quiet read, check and write.
 - A write of an address or a network, `address_text` and `network_text` read the bits and the
   prefix length that the host's value holds as plain `int`s, and ask no method of a caller's
   subclass of `int` that the value was made of. Bits outside the family's range are a `ValueError`,

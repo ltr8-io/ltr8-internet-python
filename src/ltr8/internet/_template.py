@@ -8,10 +8,11 @@ known to be one: a template read is no larger than its text, whatever it holds.
 import re
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any, final
+from typing import Any, cast, final
 
 from ._errors import expansion_of
-from ._frozen import Frozen, no_subclass
+from ._frozen import Frozen, no_subclass, real
+from ._octets import is_octets
 from ._scan_template import Template, scan_template
 
 DEFAULT_MAX_LENGTH = 8192
@@ -66,7 +67,7 @@ def _encode(value: str, reserved: bool) -> str:
 
 
 def _plain(value: object, name: str) -> str:
-    if not isinstance(value, str):
+    if not real(value, str):
         raise TypeError(f"{name} must be a str, not {type(value).__name__}")
     # By ``str``'s own method, which a subclass cannot override.
     return str.__getitem__(value, slice(None))
@@ -76,13 +77,16 @@ def _value_of(given: object) -> str | list[str] | list[tuple[str, str]] | None:
     """The variable's value as one of the three kinds the expansion has, or None."""
     if given is None:
         return None
-    if isinstance(given, str):
+    if real(given, str):
         return _plain(given, "a variable")
-    if isinstance(given, Mapping):
-        pairs = [(_plain(k, "a name"), _plain(v, "a value")) for k, v in given.items()]
+    # Each kind told by the object's own type, which its ``__class__`` cannot claim.
+    kind = type(given)
+    if issubclass(kind, Mapping):
+        mapping = cast(Mapping[object, object], given)
+        pairs = [(_plain(k, "a name"), _plain(v, "a value")) for k, v in mapping.items()]
         return pairs or None
-    if isinstance(given, Sequence) and not isinstance(given, bytes | bytearray | memoryview):
-        members = [_plain(member, "a member") for member in given]
+    if issubclass(kind, Sequence) and not is_octets(given):
+        members = [_plain(member, "a member") for member in cast(Sequence[object], given)]
         return members or None
     raise TypeError(f"a variable must be a str, a list or a map, not a {type(given).__name__}")
 

@@ -15,6 +15,7 @@ from typing import Any
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
 from ._errors import Fail, InternetSyntaxError, message_of
+from ._frozen import real
 from ._octets import Octets, byte_view, decoded, is_octets, octet_index, octet_span
 
 
@@ -23,7 +24,7 @@ def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
     it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
     """
-    if not isinstance(text, str):
+    if not issubclass(type(text), str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     size = str.__len__(text)
     start = min(max(index(pos), 0), size)
@@ -71,7 +72,7 @@ def read[T, E: InternetSyntaxError[Any]](
     text may be octets, and an index of a refusal then counts octets.
     """
     if octets and is_octets(text):
-        view = byte_view(text)  # type: ignore[arg-type]
+        view = byte_view(text)
         try:
             start, end = octet_span(view, pos, endpos)
             piece = decoded(view, start, end)
@@ -83,7 +84,7 @@ def read[T, E: InternetSyntaxError[Any]](
         if isinstance(answer, Fail):
             raise kind(message_of(kind, answer.reason, at), answer.reason, at)
         return answer
-    if octets and not isinstance(text, str):
+    if octets and not real(text, str):
         raise TypeError(
             f"the text must be a str, bytes, a bytearray or a memoryview, not {type(text).__name__}"
         )
@@ -107,14 +108,14 @@ def scanned[T](
     index is found. Where ``octets`` is true the text may be octets.
     """
     if octets and is_octets(text):
-        view = byte_view(text)  # type: ignore[arg-type]
+        view = byte_view(text)
         try:
             start, end = octet_span(view, pos, endpos)
             answer = scan(decoded(view, start, end))
         finally:
             view.release()
     else:
-        if octets and not isinstance(text, str):
+        if octets and not real(text, str):
             raise TypeError(
                 "the text must be a str, bytes, a bytearray or a memoryview, "
                 f"not {type(text).__name__}"

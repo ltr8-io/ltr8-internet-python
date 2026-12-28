@@ -32,7 +32,7 @@ from ._format import (
     refusals,
     set_fields,
 )
-from ._frozen import lengths, no_subclass, whole
+from ._frozen import lengths, no_subclass, real, whole
 from ._mailbox import DEFAULT_MAX_LENGTH as MAILBOX_DEFAULT
 from ._mailbox import UPPER_BOUND as MAILBOX_UPPER
 from ._mailbox import Mailbox
@@ -271,7 +271,7 @@ class MailboxFormat(Format):
 
     @staticmethod
     def _text_of(mailbox: object) -> str:
-        if not isinstance(mailbox, Mailbox):
+        if not real(mailbox, Mailbox):
             raise TypeError(f"a Mailbox is wanted, not a {type(mailbox).__name__}")
         return str(mailbox)
 
@@ -512,7 +512,7 @@ class IriFormat(Format):
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        if not isinstance(grammar, str):
+        if not real(grammar, str):
             raise TypeError(f"grammar must be a str, not {type(grammar).__name__}")
         # A plain str, made before it is judged: a subclass's ``__eq__`` and ``__hash__`` may say
         # what they like, and are never asked.
@@ -656,7 +656,7 @@ class IriFormat(Format):
 
     @staticmethod
     def _text_of(reference: object) -> str:
-        if not isinstance(reference, Iri):
+        if not real(reference, Iri):
             raise TypeError(f"an Iri is wanted, not a {type(reference).__name__}")
         return str(reference)
 
@@ -970,7 +970,7 @@ class UriTemplateFormat(Format):
 
     @staticmethod
     def _text_of(template: object) -> str:
-        if not isinstance(template, UriTemplate):
+        if not real(template, UriTemplate):
             raise TypeError(f"a UriTemplate is wanted, not a {type(template).__name__}")
         return str(template)
 

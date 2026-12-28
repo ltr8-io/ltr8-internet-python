@@ -49,7 +49,7 @@ from ._format import (
     refusals,
     set_fields,
 )
-from ._frozen import no_subclass, whole
+from ._frozen import no_subclass, real, whole
 from ._octets import Octets, byte_view, is_octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_eui, scan_ipv4, scan_ipv6, scan_network
 
@@ -158,7 +158,7 @@ class EuiFormat(Format):
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        if not isinstance(width, str):
+        if not real(width, str):
             raise TypeError(f"width must be a str, not {type(width).__name__}")
         # A plain str, made before it is judged: a subclass's ``__eq__`` and ``__hash__`` may say
         # what they like, and are never asked.
@@ -250,7 +250,7 @@ class EuiFormat(Format):
         # The octets are read through their buffer, one view of bytes counted by ``nbytes``, and
         # never by a subclass's ``__len__``, ``__iter__``, ``__getitem__`` or ``hex``. The view is
         # taken as a read takes it, so that a view of wider items or of no one run is refused.
-        view = byte_view(octets)  # type: ignore[arg-type]
+        view = byte_view(octets)
         try:
             return view.tobytes() if view.nbytes == self._count else None
         finally:
@@ -562,7 +562,7 @@ class Ipv4AddressFormat(_Address):
 
     @staticmethod
     def _text_of(address: object) -> str:
-        if not isinstance(address, IPv4Address) or not is_plain_address(address):
+        if not real(address, IPv4Address) or not is_plain_address(address):
             raise TypeError(f"an IPv4Address is wanted, not a {type(address).__name__}")
         return ".".join(str(octet) for octet in packed4(address))
 
@@ -797,7 +797,7 @@ class Ipv6AddressFormat(_Address):
     @staticmethod
     def _text_of(address: object) -> str | None:
         """RFC 5952's text of the address, or None where it has a zone identifier."""
-        if not isinstance(address, IPv6Address) or not is_plain_address(address):
+        if not real(address, IPv6Address) or not is_plain_address(address):
             raise TypeError(f"an IPv6Address is wanted, not a {type(address).__name__}")
         if SCOPE(address) is not None:
             return None
@@ -1188,7 +1188,7 @@ class Ipv4NetworkFormat(_Network):
 
     @staticmethod
     def _text_of(network: object) -> str:
-        if not isinstance(network, IPv4Network):
+        if not real(network, IPv4Network):
             raise TypeError(f"an IPv4Network is wanted, not a {type(network).__name__}")
         address = bits_of(network.network_address, IPV4_WIDTH)
         return f"{_dotted(address)}/{prefix_of(network, IPV4_WIDTH)}"
@@ -1474,7 +1474,7 @@ class Ipv6NetworkFormat(_Network):
 
     @staticmethod
     def _text_of(network: object) -> str | None:
-        if not isinstance(network, IPv6Network):
+        if not real(network, IPv6Network):
             raise TypeError(f"an IPv6Network is wanted, not a {type(network).__name__}")
         address = network.network_address
         if SCOPE(address) is not None:

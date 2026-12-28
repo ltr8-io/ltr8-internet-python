@@ -365,6 +365,107 @@ FORMATS: list[type[Any]] = [
 ]
 
 
+def _pretending(cls: type) -> Any:
+    """An object whose ``__class__`` claims ``cls``, which ``isinstance`` believes."""
+
+    class Pretender:
+        @property  # type: ignore[misc]
+        def __class__(self) -> type:
+            return cls
+
+    made = Pretender()
+    assert isinstance(made, cls)
+    return made
+
+
+# Each value a caller hands the library, by the type it is told by, and the calls that take it:
+# each is refused with the library's own TypeError, and no method of the pretender is asked.
+PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
+    (
+        str,
+        [
+            *(ask for fmt in (IPV4, NAME, HOST_PORT, MAILBOX, IRI, TEMPLATE) for ask in (
+                fmt.read, fmt.try_read, fmt.is_valid, fmt.read_str, fmt.write_str,
+                fmt.is_writable_str,
+            )),
+            library.encode_punycode,
+            library.decode_punycode,
+            library.try_decode_punycode,
+            library.idna_property,
+            library.idna_bidi_violation,
+            library.idna_character_violation,
+            library.idna_has_right_to_left,
+            lambda given: EuiFormat(width=given),
+            lambda given: IriFormat(grammar=given),
+            lambda given: IriFormat(schemes=[given]),
+            lambda given: Ipv4AddressFormat(within=[given]),
+            lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given}),
+            lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": [given]}),
+        ],
+    ),
+    (bytes, [IPV4.read, IPV4.try_read, IPV4.is_valid, EUI48.write, EUI48.is_writable]),
+    (bytearray, [IRI.read, IRI.try_read, EUI48.write]),
+    (memoryview, [NAME.read, NAME.is_valid, EUI48.is_writable, parse_ipv4_network]),
+    (list, [lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given})]),
+    (dict, [lambda given: UriTemplateFormat.STANDARD.read("{a}").expand({"a": given})]),
+    (tuple, [lambda given: IriFormat(schemes=given), lambda given: IPV4.__class__(within=given)]),
+    (
+        int,
+        [
+            EUI48.write_int,
+            EUI48.is_writable_int,
+            IPV4.write_value,
+            lambda given: IriFormat(max_length=given),
+            lambda given: Ipv4NetworkFormat(min_prefix=given),
+        ],
+    ),
+    (bool, [lambda given: HostNameFormat(allow_idn=given)]),
+    (ipaddress.IPv4Address, [IPV4.write, IPV4.is_writable, HOST.write, library.address_text]),
+    (ipaddress.IPv6Address, [IPV6.write, HOST.write, library.address_text]),
+    (ipaddress.IPv4Network, [NETWORK4.write, NETWORK4.is_writable, library.network_text]),
+    (ipaddress.IPv6Network, [Ipv6NetworkFormat.STANDARD.write, library.network_text]),
+    (
+        ipaddress.IPv4Interface,
+        [library.network_text, lambda given: Ipv4AddressFormat(within=[given])],
+    ),
+    (HostName, [NAME.write, NAME.is_writable, HOST.write]),
+    (HostPort, [HOST_PORT.write, HOST_PORT.is_writable]),
+    (Mailbox, [MAILBOX.write, MAILBOX.is_writable]),
+    (Iri, [IRI.write, IRI.is_writable]),
+    (UriTemplate, [TEMPLATE.write, TEMPLATE.is_writable]),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("cls", "asks"), PRETENDED, ids=[cls.__name__ for cls, _ in PRETENDED])
+def test_a_type_is_told_by_the_objects_own_type_and_not_by_its_claim(
+    cls: type, asks: list[Callable[[Any], object]]
+) -> None:
+    for ask in asks:
+        with pytest.raises(TypeError, match=r"must be|is wanted|holds a|wanted, not") as refused:
+            ask(_pretending(cls))
+        assert "Pretender" in str(refused.value), (cls, ask, refused.value)
+
+
+def test_a_value_and_a_format_are_unequal_to_an_object_that_claims_their_class() -> None:
+    values: list[Any] = [
+        NAME.read("a.b"),
+        HOST_PORT.read("a.b:1"),
+        MAILBOX.read("a@b.c"),
+        IRI.read("s:/a"),
+        TEMPLATE.read("{a}"),
+        *(fmt.STANDARD for fmt in FORMATS),
+    ]
+    for value in values:
+        pretender = _pretending(type(value))
+        assert value.__eq__(pretender) is NotImplemented, type(value)
+        assert value != pretender
+        assert not value == pretender  # noqa: SIM201
+        assert pretender != value
+        assert not pretender == value  # noqa: SIM201
+        assert hash(value) == hash(value)
+        assert value == value  # noqa: PLR0124
+
+
 @pytest.mark.parametrize("cls", [HostName, HostPort, Iri, Mailbox, UriTemplate, *FORMATS])
 def test_no_class_is_subclassed(cls: type) -> None:
     with pytest.raises(TypeError, match="cannot be subclassed"):
@@ -769,6 +870,7 @@ def test_a_str_subclass_is_read_by_its_own_text() -> None:
 
 # The methods of ``str`` and ``bytes`` that a subclass may override and a read might ask.
 ASKED = (
+    "__buffer__",
     "__len__",
     "__iter__",
     "__getitem__",
@@ -950,6 +1052,23 @@ def test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_int
         for ask in (IPV4.write, IPV4.is_writable, library.address_text):
             with pytest.raises(kind, match=r"^the address"):
                 ask(refused)
+    # A slot that holds an object claiming the class it is not is refused as one of another type.
+    claiming = _holding(ipaddress.IPv4Address(0), _ip=_pretending(int))
+    for ask in (IPV4.write, IPV4.is_writable, library.address_text):
+        with pytest.raises(TypeError, match=r"^the address holds a Pretender, and no int$"):
+            ask(claiming)
+    pretended = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=_pretending(int))
+    with pytest.raises(TypeError, match=r"^the network holds a Pretender, and no prefix length$"):
+        NETWORK4.write(pretended)
+    posing = _holding(
+        ipaddress.IPv4Network("10.0.0.0/8"), network_address=_pretending(ipaddress.IPv4Address)
+    )
+    posing_asks: list[Callable[[Any], object]] = [NETWORK4.write, library.network_text]
+    for posing_ask in posing_asks:
+        with pytest.raises(
+            TypeError, match=r"^an (IPv4Address|address) is wanted, not a Pretender$"
+        ):
+            posing_ask(posing)
     wide = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=33)
     network_asks: list[Callable[[Any], object]] = [
         NETWORK4.write,
@@ -1155,6 +1274,55 @@ def test_a_bytearray_read_is_released_and_may_be_resized() -> None:
         IRI.read(long)
     long.extend(b"y")
     assert kept_long.value.count == 9003
+
+
+class ReleaseRaises(bytearray):
+    """A ``bytearray`` whose own release of a view raises, which the host calls."""
+
+    def __release_buffer__(self, view: memoryview, /) -> None:
+        raise RuntimeError("the release was asked")
+
+
+def test_a_subclass_of_octets_is_read_through_the_built_in_buffer_and_released_by_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The view is the built-in type's own, so the subclass's ``__buffer__`` is never asked (the
+    # hostile octets above). The host still calls a ``bytearray`` subclass's
+    # ``__release_buffer__`` as the view is released: what it raises goes to
+    # ``sys.unraisablehook``, the view is released all the same, and the read answers.
+    raised: list[BaseException | None] = []
+    monkeypatch.setattr(
+        sys, "unraisablehook", lambda unraisable: raised.append(unraisable.exc_value)
+    )
+    given = ReleaseRaises(b"1.2.3.4")
+    assert IPV4.read(given) == ipaddress.IPv4Address("1.2.3.4")
+    assert IPV4.is_valid(given)
+    assert EUI48.try_read(given) is None
+    assert raised
+    assert all(type(error) is RuntimeError for error in raised)
+    given.extend(b"x")
+    assert IPV4.try_read(given) is None
+
+
+def test_a_released_memoryview_is_the_hosts_value_error_from_every_read_and_write() -> None:
+    view = memoryview(b"1.2.3.4")
+    view.release()
+    asks: list[Callable[[Any], object]] = [
+        *(ask for fmt in (IPV4, NAME, HOST_PORT, MAILBOX, IRI) for ask in (
+            fmt.read, fmt.try_read, fmt.is_valid, fmt.read_str, fmt.try_read_str,
+        )),
+        EUI48.write,
+        EUI48.is_writable,
+        parse_ipv4_network,
+        library.is_ipv4_network,
+        library.try_parse_ipv6_network,
+    ]  # fmt: skip
+    for ask in asks:
+        with pytest.raises(
+            ValueError, match=r"^operation forbidden on released memoryview object$"
+        ) as refused:
+            ask(view)
+        assert type(refused.value) is ValueError, ask
 
 
 def test_a_range_is_read_as_re_reads_it() -> None:

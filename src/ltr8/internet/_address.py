@@ -19,6 +19,7 @@ from ipaddress import (
 from typing import Any, cast
 
 from ._errors import Fail, NetworkSyntaxError
+from ._frozen import real
 from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
 from ._text import WHOLE, read, scanned
@@ -154,9 +155,9 @@ def _interface6(read_network: tuple[bytes, int]) -> IPv6Interface:
 
 def is_plain_address(value: object) -> bool:
     """Whether the value is an address of the host's, and no interface, which has a length."""
-    return isinstance(value, IPv4Address | IPv6Address) and not isinstance(
-        value, IPv4Interface | IPv6Interface
-    )
+    if real(value, IPv4Interface) or real(value, IPv6Interface):
+        return False
+    return real(value, IPv4Address) or real(value, IPv6Address)
 
 
 def address_text(address: IPv4Address | IPv6Address, /) -> str:
@@ -173,9 +174,9 @@ def address_text(address: IPv4Address | IPv6Address, /) -> str:
     """
     if not is_plain_address(address):
         raise TypeError(f"an address is wanted, not a {type(address).__name__}")
-    if isinstance(address, IPv4Address):
+    if real(address, IPv4Address):
         return ".".join(str(octet) for octet in packed4(address))
-    if isinstance(address, IPv6Address):
+    if real(address, IPv6Address):
         if SCOPE(address) is not None:
             raise ValueError("an address with a zone identifier is no address of the library")
         return text6(packed6(address))
@@ -214,10 +215,10 @@ def network_text(network: IPNetwork, /) -> str:
         TypeError: if the argument is no network of the host's four types.
         ValueError: if its address has a zone identifier.
     """
-    if isinstance(network, IPv4Interface | IPv6Interface):
+    if real(network, IPv4Interface) or real(network, IPv6Interface):
         base = network_of(network)
         return f"{address_text(address_of(network))}/{prefix_of(base, _width(base))}"
-    if isinstance(network, IPv4Network | IPv6Network):
+    if real(network, IPv4Network) or real(network, IPv6Network):
         width = _width(network)
         return f"{address_text(network.network_address)}/{prefix_of(network, width)}"
     raise TypeError(f"a network is wanted, not a {type(network).__name__}")
@@ -233,7 +234,7 @@ def network_of(interface: IPv4Interface | IPv6Interface) -> IPv4Network | IPv6Ne
 
 def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Address:
     # The address, apart from the interface: its octets and its zone are the base type's.
-    if isinstance(interface, IPv4Interface):
+    if real(interface, IPv4Interface):
         return IPv4Address(packed4(interface))
     scope = SCOPE(interface)
     if scope is not None:
@@ -243,7 +244,7 @@ def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Ad
 
 def unzoned(network: IPv4Network | IPv6Network) -> None:
     # The host's IPv6Network holds a zone in its address, as IPv6Network("fe80::%eth0/64") does.
-    if isinstance(network, IPv6Network) and SCOPE(network.network_address) is not None:
+    if real(network, IPv6Network) and SCOPE(network.network_address) is not None:
         raise ValueError("a network with a zone identifier is no network of the library")
 
 
@@ -259,10 +260,11 @@ def _resolve(
     The set of networks that ``given`` holds, each as its prefix's number and length, sorted and
     without repeats. A ``str`` is read as a network is, host bits and all, and is never iterated.
     """
-    if isinstance(given, str | bytes) or not isinstance(given, Iterable):
+    kind = type(given)
+    if issubclass(kind, str | bytes) or not issubclass(kind, Iterable):
         raise TypeError(f"{name} must be an iterable of networks, not {type(given).__name__}")
     found: set[Net] = set()
-    for item in given:
+    for item in cast(Iterable[object], given):
         found.add(_net_of(name, item, width))
     if not found and empty_admits_nothing:
         raise ValueError(f"{name} is empty, and admits nothing")
@@ -270,16 +272,16 @@ def _resolve(
 
 
 def _net_of(name: str, item: object, width: int) -> Net:
-    if isinstance(item, str):
+    if real(item, str):
         read_network = scan_network(str.__str__(item), width)
         if isinstance(read_network, Fail):
             raise ValueError(f"{name} holds a text that is no network of the family")
         octets, length = read_network
         return _masked(int.from_bytes(octets, "big"), length, width)
-    if isinstance(item, IPv4Interface | IPv6Interface):
+    if real(item, IPv4Interface) or real(item, IPv6Interface):
         found = network_of(item)
         address_of(item)
-    elif isinstance(item, IPv4Network | IPv6Network):
+    elif real(item, IPv4Network) or real(item, IPv6Network):
         unzoned(item)
         found = item
     else:

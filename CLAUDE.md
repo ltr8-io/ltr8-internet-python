@@ -9,7 +9,7 @@ Every module but `__init__.py` is private:
 | `_octets.py` | A text given as octets: the view of them, their range, and the text they read as, decoded once, each maximal subpart of a sequence that is no UTF-8 one lone surrogate; and the octet index of a code point of it, which a refusal alone asks |
 | `_text.py` | The range that `pos` and `endpos` give, the length of it in code points asked as "more than" and "fewer than" of `ltr8-unicode-units`, and the one copy of it; the raising of a refusal, outside any `except` |
 | `_errors.py` | The refusals, the reasons and constraints as `Literal` types, and the messages, which hold numbers alone |
-| `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options |
+| `_frozen.py` | What every format and value shares: immutability, no subclass, the validation of options, and `real`, which tells a caller's object by its own type |
 | `_format.py` | What every format shares: its reads and writes over a scan and a judgement, the faults a scan answers, the library's two refusals, equality, `repr` and pickle |
 | `_formats_address.py`, `_formats_host.py`, `_formats_text.py` | The eleven formats: of an address, a network and an EUI; of a host name, a host and a host and port; of a mailbox, a reference and a template |
 | `_scan_address.py` | The scans of an IPv4 or IPv6 address, a network and an EUI |
@@ -256,6 +256,16 @@ broken.
   `scripts/measure.py` times the same octets.
 - **A length refusal carries the count beside the bound**, of the text read or written
   (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
+- **A caller's object is told by its own type**, by `real` or `issubclass(type(x), ...)`, and
+  never by `isinstance`, which believes `__class__`; each `__eq__` tells the other by
+  `type(other) is`
+  (`::test_a_type_is_told_by_the_objects_own_type_and_not_by_its_claim`,
+  `::test_a_value_and_a_format_are_unequal_to_an_object_that_claims_their_class`). Octets of a
+  subclass are read through the built-in type's buffer, and a `bytearray` subclass's
+  `__release_buffer__` is the host's one call of its own
+  (`::test_a_subclass_of_octets_is_read_through_the_built_in_buffer_and_released_by_the_host`);
+  a released `memoryview` is the host's `ValueError`
+  (`::test_a_released_memoryview_is_the_hosts_value_error_from_every_read_and_write`).
 - **The bits and the prefix length a host's address or network holds are read as plain `int`s**,
   by the host's own readers and `int.__index__`, so that no method of a caller's subclass of `int`
   is asked, and a slot outside the family's range is a `ValueError`

@@ -7,7 +7,7 @@ no exception, and only a raising read turns a fault into what the format's refus
 
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from ltr8.unicode_units import code_point_length
 
@@ -21,6 +21,7 @@ from ._errors import (
     message_of,
     unwritable_of,
 )
+from ._frozen import real
 from ._octets import Octets, byte_view, decoded, is_octets, octet_index, octet_span
 from ._text import WHOLE, is_longer_than, is_shorter_than, part, span
 
@@ -77,7 +78,7 @@ def is_fault(found: object) -> bool:
 
 def check_str(text: object) -> None:
     """A ``TypeError`` where the text to write as given is no ``str``."""
-    if not isinstance(text, str):
+    if not real(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
 
 
@@ -97,7 +98,7 @@ def made[T](answer: T) -> T:
 
 def figure(name: str, given: object) -> int:
     """A part given to a write that is a number: a plain ``int``, which a ``bool`` is not."""
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not real(given, int) or real(given, bool):
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
     return int.__index__(given)
 
@@ -106,7 +107,7 @@ def flag(name: str, given: object, default: bool) -> bool:
     """An option that is a ``bool``, at ``default`` where it is unset, None, as 1.0.0 reads it."""
     if given is None:
         return default
-    if not isinstance(given, bool):
+    if not real(given, bool):
         raise TypeError(f"{name} must be a bool, not {type(given).__name__}")
     return bool(given)
 
@@ -143,7 +144,7 @@ class Format:
         where it is read. A length is judged before any character of the range is read, a least
         before a most, and copies none of it.
         """
-        if not isinstance(text, str):
+        if not issubclass(type(text), str):
             if not self._reads_octets or not is_octets(text):
                 wanted = (
                     "a str, bytes, a bytearray or a memoryview" if self._reads_octets else "a str"
@@ -154,15 +155,16 @@ class Format:
                 return self._judge_octets(view, pos, endpos)
             finally:
                 view.release()
-        start, end = span(text, pos, endpos)
+        plain: str = text  # type: ignore[assignment]  # a str, told by its own type above
+        start, end = span(plain, pos, endpos)
         bounds = self._lengths()
         if bounds is not None:
             least, most = bounds
-            if is_shorter_than(text, start, end, least):
+            if is_shorter_than(plain, start, end, least):
                 return LengthFault("MIN_LENGTH", least), start, end, None
-            if is_longer_than(text, start, end, most):
+            if is_longer_than(plain, start, end, most):
                 return LengthFault("MAX_LENGTH", most), start, end, None
-        piece = part(text, start, end)
+        piece = part(plain, start, end)
         found = self._scan(piece)
         if isinstance(found, Fail):
             return moved(found, start), start, end, None
@@ -225,7 +227,7 @@ class Format:
     def _refused(self, text: Any, start: int, end: int, fault: Any) -> Exception:
         """What the read refusal answers for the fault of the range of ``text``."""
         refusal = self._read_refusal
-        if not isinstance(text, str):
+        if not issubclass(type(text), str):
             fault = _in_octets(text, start, end, fault)
         if isinstance(fault, Fail):
             return refusal.syntax(text, start, end, self, fault.reason, fault.index)  # type: ignore[no-any-return]
@@ -354,9 +356,9 @@ def _in_octets(octets: Octets, start: int, end: int, fault: Any) -> Any:
 
 def _count(text: str | Octets, start: int, end: int) -> int:
     """The code points of the range, a maximal subpart of octets counting one."""
-    if isinstance(text, str | bytes | bytearray):
+    if issubclass(type(text), str):
         return code_point_length(text, start, end)
-    view = byte_view(text)
+    view = byte_view(cast(Octets, text))
     try:
         return code_point_length(view, start, end)
     finally:
