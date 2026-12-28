@@ -23,9 +23,51 @@ from ._octets import Octets
 from ._scan_address import IPV4_WIDTH, IPV6_WIDTH, scan_network
 from ._text import WHOLE, read, scanned
 
-PACKED_V4 = cast(Any, IPv4Address).packed.fget
-PACKED_V6 = cast(Any, IPv6Address).packed.fget
 SCOPE = cast(Any, IPv6Address).scope_id.fget
+# The host's own readers of the int an address holds and of a network's prefix length. The host
+# keeps the int it was given, which may be a caller's subclass, so each is made a plain int first.
+_HELD_BITS = cast(Any, IPv4Address).__int__
+_HELD_PREFIX = cast(Any, IPv4Network).prefixlen.fget
+
+
+def bits_of(address: object, width: int) -> int:
+    """
+    The bits of an address of the family of ``width``, an interface's among them, as a plain
+    ``int``: no method of the int the host keeps is asked. Bits outside the family's range are
+    refused as bits given out of range are.
+    """
+    family = IPv4Address if width == IPV4_WIDTH else IPv6Address
+    if not issubclass(type(address), family):
+        raise TypeError(f"an {family.__name__} is wanted, not a {type(address).__name__}")
+    held = _HELD_BITS(address)
+    if not issubclass(type(held), int):
+        raise TypeError(f"the address holds a {type(held).__name__}, and no int")
+    number = int.__index__(held)
+    if not 0 <= number < 1 << width:
+        raise ValueError(f"the address's bits are outside 0 to 2^{width} - 1")
+    return number
+
+
+def packed4(address: object) -> bytes:
+    """The four octets of an IPv4 address, of its bits made plain."""
+    return bits_of(address, IPV4_WIDTH).to_bytes(IPV4_WIDTH // 8, "big")
+
+
+def packed6(address: object) -> bytes:
+    """The sixteen octets of an IPv6 address, of its bits made plain."""
+    return bits_of(address, IPV6_WIDTH).to_bytes(IPV6_WIDTH // 8, "big")
+
+
+def prefix_of(network: object, width: int) -> int:
+    """A network's prefix length as a plain ``int``, refused outside 0 to ``width``."""
+    held = _HELD_PREFIX(network)
+    if not issubclass(type(held), int):
+        raise TypeError(f"the network holds a {type(held).__name__}, and no prefix length")
+    length = int.__index__(held)
+    if not 0 <= length <= width:
+        raise ValueError(f"the network's prefix length is outside 0 to {width}")
+    return length
+
 
 # A network of either family, as the host holds it: with its host bits, or without.
 IPNetwork = IPv4Interface | IPv6Interface | IPv4Network | IPv6Network
@@ -132,11 +174,11 @@ def address_text(address: IPv4Address | IPv6Address, /) -> str:
     if not is_plain_address(address):
         raise TypeError(f"an address is wanted, not a {type(address).__name__}")
     if isinstance(address, IPv4Address):
-        return ".".join(str(octet) for octet in PACKED_V4(address))
+        return ".".join(str(octet) for octet in packed4(address))
     if isinstance(address, IPv6Address):
         if SCOPE(address) is not None:
             raise ValueError("an address with a zone identifier is no address of the library")
-        return text6(PACKED_V6(address))
+        return text6(packed6(address))
     raise TypeError(f"an address is wanted, not a {type(address).__name__}")
 
 
@@ -174,10 +216,15 @@ def network_text(network: IPNetwork, /) -> str:
     """
     if isinstance(network, IPv4Interface | IPv6Interface):
         base = network_of(network)
-        return f"{address_text(address_of(network))}/{base.prefixlen}"
+        return f"{address_text(address_of(network))}/{prefix_of(base, _width(base))}"
     if isinstance(network, IPv4Network | IPv6Network):
-        return f"{address_text(network.network_address)}/{network.prefixlen}"
+        width = _width(network)
+        return f"{address_text(network.network_address)}/{prefix_of(network, width)}"
     raise TypeError(f"a network is wanted, not a {type(network).__name__}")
+
+
+def _width(network: IPv4Network | IPv6Network) -> int:
+    return IPV4_WIDTH if issubclass(type(network), IPv4Network) else IPV6_WIDTH
 
 
 def network_of(interface: IPv4Interface | IPv6Interface) -> IPv4Network | IPv6Network:
@@ -187,11 +234,11 @@ def network_of(interface: IPv4Interface | IPv6Interface) -> IPv4Network | IPv6Ne
 def address_of(interface: IPv4Interface | IPv6Interface) -> IPv4Address | IPv6Address:
     # The address, apart from the interface: its octets and its zone are the base type's.
     if isinstance(interface, IPv4Interface):
-        return IPv4Address(PACKED_V4(interface))
+        return IPv4Address(packed4(interface))
     scope = SCOPE(interface)
     if scope is not None:
         raise ValueError("an address with a zone identifier is no address of the library")
-    return IPv6Address(PACKED_V6(interface))
+    return IPv6Address(packed6(interface))
 
 
 def unzoned(network: IPv4Network | IPv6Network) -> None:
@@ -239,7 +286,7 @@ def _net_of(name: str, item: object, width: int) -> Net:
         raise TypeError(f"{name} holds a {type(item).__name__}, and no network")
     if found.max_prefixlen != width:
         raise ValueError(f"{name} holds a network of the other family")
-    return int(found.network_address), found.prefixlen
+    return bits_of(found.network_address, width), prefix_of(found, width)
 
 
 def _masked(number: int, length: int, width: int) -> Net:

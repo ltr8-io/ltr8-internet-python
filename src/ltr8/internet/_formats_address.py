@@ -9,16 +9,18 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Protocol, final
 
 from ._address import (
-    PACKED_V4,
-    PACKED_V6,
     SCOPE,
     Net,
     as_networks,
+    bits_of,
     given_networks,
     is_plain_address,
     is_within,
     networks_option,
     overlaps,
+    packed4,
+    packed6,
+    prefix_of,
     text6,
 )
 from ._errors import (
@@ -562,7 +564,7 @@ class Ipv4AddressFormat(_Address):
     def _text_of(address: object) -> str:
         if not isinstance(address, IPv4Address) or not is_plain_address(address):
             raise TypeError(f"an IPv4Address is wanted, not a {type(address).__name__}")
-        return ".".join(str(octet) for octet in PACKED_V4(address))
+        return ".".join(str(octet) for octet in packed4(address))
 
     def write(self, address: IPv4Address, /) -> str:
         """
@@ -799,7 +801,7 @@ class Ipv6AddressFormat(_Address):
             raise TypeError(f"an IPv6Address is wanted, not a {type(address).__name__}")
         if SCOPE(address) is not None:
             return None
-        return text6(PACKED_V6(address))
+        return text6(packed6(address))
 
     def write(self, address: IPv6Address, /) -> str:
         """
@@ -1188,7 +1190,8 @@ class Ipv4NetworkFormat(_Network):
     def _text_of(network: object) -> str:
         if not isinstance(network, IPv4Network):
             raise TypeError(f"an IPv4Network is wanted, not a {type(network).__name__}")
-        return f"{_dotted(int(network.network_address))}/{network.prefixlen}"
+        address = bits_of(network.network_address, IPV4_WIDTH)
+        return f"{_dotted(address)}/{prefix_of(network, IPV4_WIDTH)}"
 
     def write(self, network: IPv4Network, /) -> str:
         """
@@ -1476,7 +1479,7 @@ class Ipv6NetworkFormat(_Network):
         address = network.network_address
         if SCOPE(address) is not None:
             return None
-        return f"{text6(PACKED_V6(address))}/{network.prefixlen}"
+        return f"{text6(packed6(address))}/{prefix_of(network, IPV6_WIDTH)}"
 
     def write(self, network: IPv6Network, /) -> str:
         """

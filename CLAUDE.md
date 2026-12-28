@@ -256,6 +256,10 @@ broken.
   `scripts/measure.py` times the same octets.
 - **A length refusal carries the count beside the bound**, of the text read or written
   (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
+- **The bits and the prefix length a host's address or network holds are read as plain `int`s**,
+  by the host's own readers and `int.__index__`, so that no method of a caller's subclass of `int`
+  is asked, and a slot outside the family's range is a `ValueError`
+  (`::test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints`).
 - **A named option is judged as a plain `str`, and held as one**, so that a subclass's `__eq__` and
   `__hash__` are never asked (`::test_a_named_option_is_judged_as_a_plain_str_and_held_as_one`).
   A boolean option of `None` is unset, as in 1.0.0

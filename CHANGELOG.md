@@ -106,6 +106,10 @@ What it must change:
   constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
   four, or reads `error.constraint`, `error.bound` and `error.count`. The other constraint errors'
   `args` are 1.0.0's two.
+- A write of an address or a network, `address_text` and `network_text` read the bits and the
+  prefix length that the host's value holds as plain `int`s, and ask no method of a caller's
+  subclass of `int` that the value was made of. Bits outside the family's range are a `ValueError`,
+  as in 1.0.0, and so is a prefix length outside it, which 1.0.0's `network_text` wrote.
 - The `repr` of a value that 1.0.0 showed as its `parse` names the format's read in its place:
   `HostNameFormat.STANDARD.read('a.b')` for `HostName.parse('a.b')`, and the same of a `Mailbox`,
   a `UriTemplate` and the host of a `HostPort`. It evaluates to an equal value wherever 1.0.0's

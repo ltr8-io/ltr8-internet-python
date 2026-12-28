@@ -885,6 +885,82 @@ def test_no_method_of_a_str_subclass_is_asked_by_a_read_a_write_or_a_check() -> 
     assert within == Ipv4AddressFormat(within=["10.0.0.0/8"])
 
 
+# The methods of an ``int`` that a write could ask of one an address or a network holds.
+INT_ASKED = (
+    "__abs__", "__add__", "__and__", "__bool__", "__eq__", "__float__", "__floordiv__",
+    "__format__", "__ge__", "__gt__", "__index__", "__int__", "__invert__", "__le__",
+    "__lshift__", "__lt__", "__mod__", "__mul__", "__ne__", "__neg__", "__or__", "__pos__",
+    "__radd__", "__rand__", "__repr__", "__rlshift__", "__ror__", "__rrshift__", "__rshift__",
+    "__rsub__", "__str__", "__sub__", "__truediv__", "__xor__", "bit_count", "bit_length",
+    "to_bytes",
+)  # fmt: skip
+
+
+class HostileInt(int):
+    """An ``int`` whose own methods each fail the test where a write or a check asks."""
+
+    locals().update({name: _asked(name) for name in INT_ASKED})
+    __hash__ = int.__hash__
+
+
+def _holding(value: Any, **slots: object) -> Any:
+    """The host's value with its slots set to what a caller's subclass of ``int`` would leave."""
+    for slot, held in slots.items():
+        setattr(value, slot, held)
+    return value
+
+
+def test_the_bits_and_the_prefix_length_a_host_value_holds_are_read_as_plain_ints() -> None:
+    # The host keeps the int an address or a network was made of, a caller's subclass among them,
+    # and its own ``packed``, ``str`` and ``prefixlen`` would ask that int's methods.
+    a4 = _holding(ipaddress.IPv4Address("1.2.3.4"), _ip=HostileInt(0x01020304))
+    a6 = _holding(ipaddress.IPv6Address("::1"), _ip=HostileInt(1))
+    n4 = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=HostileInt(8))
+    _holding(n4.network_address, _ip=HostileInt(0x0A000000))
+    n6 = _holding(ipaddress.IPv6Network("2001:db8::/32"), _prefixlen=HostileInt(32))
+    _holding(n6.network_address, _ip=HostileInt(0x20010DB8 << 96))
+    i4 = _holding(ipaddress.IPv4Interface("10.0.0.1/8"), _ip=HostileInt(0x0A000001))
+    _holding(i4.network, _prefixlen=HostileInt(8))
+    _holding(i4.network.network_address, _ip=HostileInt(0x0A000000))
+    for fmt, value, text in (
+        (IPV4, a4, "1.2.3.4"),
+        (Ipv4AddressFormat(within=["1.0.0.0/8"]), a4, "1.2.3.4"),
+        (IPV6, a6, "::1"),
+        (HOST, a4, "1.2.3.4"),
+        (HOST, a6, "::1"),
+        (NETWORK4, n4, "10.0.0.0/8"),
+        (Ipv6NetworkFormat(min_prefix=16), n6, "2001:db8::/32"),
+    ):
+        assert fmt.write(value) == text
+        assert fmt.is_writable(value)
+    assert library.address_text(a4) == "1.2.3.4"
+    assert library.address_text(a6) == "::1"
+    assert library.network_text(n4) == "10.0.0.0/8"
+    assert library.network_text(n6) == "2001:db8::/32"
+    assert library.network_text(i4) == "10.0.0.1/8"
+    assert Ipv4AddressFormat(within=[n4]) == Ipv4AddressFormat(within=["10.0.0.0/8"])
+    assert Ipv4AddressFormat(excluding=[i4]) == Ipv4AddressFormat(excluding=["10.0.0.0/8"])
+    # A slot outside the family's range is refused as bits given out of range are, and one that
+    # holds no int as a wrong type is.
+    for refused, kind in (
+        (_holding(ipaddress.IPv4Address(0), _ip=1 << 32), ValueError),
+        (_holding(ipaddress.IPv4Address(0), _ip=-1), ValueError),
+        (_holding(ipaddress.IPv4Address(0), _ip="1"), TypeError),
+    ):
+        for ask in (IPV4.write, IPV4.is_writable, library.address_text):
+            with pytest.raises(kind, match=r"^the address"):
+                ask(refused)
+    wide = _holding(ipaddress.IPv4Network("10.0.0.0/8"), _prefixlen=33)
+    network_asks: list[Callable[[Any], object]] = [
+        NETWORK4.write,
+        NETWORK4.is_writable,
+        library.network_text,
+    ]
+    for network_ask in network_asks:
+        with pytest.raises(ValueError, match=r"^the network's prefix length is outside 0 to 32"):
+            network_ask(wide)
+
+
 class HostileBytearray(bytearray):
     """The same of ``bytearray``."""
 
