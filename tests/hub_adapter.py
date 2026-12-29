@@ -1026,6 +1026,54 @@ def _other_family(case: Case) -> bool:
     return any((":" in n) != v6[case.format] for n in named if type(n) is str)
 
 
+def _classes(
+    syntax: type[BaseException], constraint: type[BaseException] | None = None, **more: Any
+) -> dict[str, type[BaseException]]:
+    """The one class of each kind a format's own refusals are: its syntax and constraint classes
+    as The formats name them, and a write's refusal an ``InternetTextError``."""
+    out = {"syntax": syntax, "unwritable": InternetTextError, **more}
+    return out if constraint is None else {**out, "constraint": constraint}
+
+
+_CLASSES: dict[str, dict[str, type[BaseException]]] = {
+    "ipv4": _classes(AddressSyntaxError, AddressConstraintError),
+    "ipv6": _classes(AddressSyntaxError, AddressConstraintError),
+    "cidr4-network": _classes(NetworkSyntaxError, NetworkConstraintError),
+    "cidr6-network": _classes(NetworkSyntaxError, NetworkConstraintError),
+    "cidr4": _classes(NetworkSyntaxError),
+    "cidr6": _classes(NetworkSyntaxError),
+    "eui48": _classes(EuiSyntaxError),
+    "eui64": _classes(EuiSyntaxError),
+    "host-name": _classes(HostSyntaxError, HostNameConstraintError),
+    "host": _classes(HostSyntaxError),
+    "host-port": _classes(HostPortSyntaxError, HostPortConstraintError),
+    "mailbox": _classes(MailboxSyntaxError, MailboxConstraintError),
+    "uri-reference": _classes(IriSyntaxError, IriConstraintError),
+    "iri-reference": _classes(IriSyntaxError, IriConstraintError),
+    "uri-template": _classes(UriTemplateSyntaxError, UriTemplateConstraintError),
+    "uri-template-expansion": {
+        "syntax": UriTemplateSyntaxError,
+        "unwritable": UriTemplateExpansionError,
+    },
+    "punycode": _classes(PunycodeSyntaxError, limit=PunycodeLimitError),
+}
+
+
+def _input_parts(case: Case) -> list[str]:
+    """A refusal holds nothing of the input, in every port, and no part of a URI or IRI
+    reference (What a refusal holds): every part of it, named as the whole text, which the reader
+    moves at once."""
+    return [case.input] if case.input else []
+
+
+def _no_figures(setting: Json, side: str, caller: bool) -> dict[str, Any]:
+    """A refusal for a set of networks or of schemes carries no figure: the constraint alone."""
+    return {}
+
+
+_SET_FIGURES = {"within": _no_figures, "excluding": _no_figures, "schemes": _no_figures}
+
+
 def _format(kind: str) -> FormatAdapter:
     plain = kind in _PLAIN
     factory = _PLAIN[kind][0] if plain else _FORMATS[kind].__name__
@@ -1051,6 +1099,9 @@ def _format(kind: str) -> FormatAdapter:
         # A write of Punycode past 256 code points raises the library's limit refusal, as the
         # hub's docs/surface.md names, for the writer's reason of the same name.
         writer_limits={"TOO_LONG": "TOO_LONG"} if kind == "punycode" else {},
+        refusal_class=_CLASSES[kind],  # type: ignore[arg-type]
+        hidden_parts=None if kind == "uri-template-expansion" else _input_parts,
+        option_figures=_SET_FIGURES,
     )
 
 
@@ -1126,33 +1177,34 @@ ADAPTER = Adapter(
             "MailboxFormat with the reader's refusals": 12,
             "UriTemplateFormat": 10,
             "UriTemplateFormat with the reader's refusals": 10,
-            "by EuiFormat": 40_620,
-            "by EuiFormat with the reader's refusals": 40_620,
-            "by HostFormat": 18_840,
-            "by HostFormat with the reader's refusals": 18_840,
-            "by HostNameFormat": 82_628,
-            "by HostNameFormat with the reader's refusals": 82_628,
-            "by HostPortFormat": 36_534,
-            "by HostPortFormat with the reader's refusals": 36_534,
-            "by Ipv4AddressFormat": 29_032,
-            "by Ipv4AddressFormat with the reader's refusals": 29_032,
-            "by Ipv4NetworkFormat": 9_694,
-            "by Ipv4NetworkFormat with the reader's refusals": 9_694,
-            "by Ipv6AddressFormat": 30_656,
-            "by Ipv6AddressFormat with the reader's refusals": 30_656,
-            "by Ipv6NetworkFormat": 5_982,
-            "by Ipv6NetworkFormat with the reader's refusals": 5_982,
-            "by IriFormat": 129_348,
-            "by IriFormat with the reader's refusals": 129_348,
-            "by MailboxFormat": 64_698,
-            "by MailboxFormat with the reader's refusals": 64_698,
-            "by STANDARD": 290_468,
+            "by EuiFormat": 47_955,
+            "by EuiFormat with the reader's refusals": 47_955,
+            "by HostFormat": 22_144,
+            "by HostFormat with the reader's refusals": 22_144,
+            "by HostNameFormat": 97_314,
+            "by HostNameFormat with the reader's refusals": 97_314,
+            "by HostPortFormat": 43_128,
+            "by HostPortFormat with the reader's refusals": 43_128,
+            "by Ipv4AddressFormat": 34_275,
+            "by Ipv4AddressFormat with the reader's refusals": 34_275,
+            "by Ipv4NetworkFormat": 11_325,
+            "by Ipv4NetworkFormat with the reader's refusals": 11_325,
+            "by Ipv6AddressFormat": 36_179,
+            "by Ipv6AddressFormat with the reader's refusals": 36_179,
+            "by Ipv6NetworkFormat": 6_955,
+            "by Ipv6NetworkFormat with the reader's refusals": 6_955,
+            "by IriFormat": 151_916,
+            "by IriFormat with the reader's refusals": 151_916,
+            "by MailboxFormat": 75_632,
+            "by MailboxFormat with the reader's refusals": 75_632,
+            "by STANDARD": 344_660,
             "by UriTemplate": 667,
-            "by UriTemplateFormat": 18_382,
-            "by UriTemplateFormat with the reader's refusals": 18_382,
-            "by decode_punycode": 794,
-            "by parse_ipv4_network": 5_745,
-            "by parse_ipv6_network": 4_271,
+            "by UriTemplateFormat": 24_920,
+            "by UriTemplateFormat with the reader's refusals": 24_920,
+            "by decode_punycode": 1_116,
+            "by parse_ipv4_network": 6_786,
+            "by parse_ipv6_network": 5_045,
+            "decode_punycode(a range of a str in its own characters)": 161,
             "decode_punycode(a range of a str)": 162,
             "decode_punycode(str)": 162,
             "encode_punycode": 146,
@@ -1161,7 +1213,9 @@ ADAPTER = Adapter(
             "is_ipv4_network(a memoryview of a part)": 199,
             "is_ipv4_network(a range of a bytearray)": 199,
             "is_ipv4_network(a range of a memoryview)": 199,
+            "is_ipv4_network(a range of a str in its own characters)": 149,
             "is_ipv4_network(a range of a str)": 150,
+            "is_ipv4_network(a range of bytes in its own characters)": 198,
             "is_ipv4_network(a range of bytes)": 199,
             "is_ipv4_network(bytearray)": 199,
             "is_ipv4_network(bytes)": 199,
@@ -1171,7 +1225,9 @@ ADAPTER = Adapter(
             "is_ipv6_network(a memoryview of a part)": 149,
             "is_ipv6_network(a range of a bytearray)": 149,
             "is_ipv6_network(a range of a memoryview)": 149,
+            "is_ipv6_network(a range of a str in its own characters)": 110,
             "is_ipv6_network(a range of a str)": 111,
+            "is_ipv6_network(a range of bytes in its own characters)": 148,
             "is_ipv6_network(a range of bytes)": 149,
             "is_ipv6_network(bytearray)": 149,
             "is_ipv6_network(bytes)": 149,
@@ -1181,7 +1237,9 @@ ADAPTER = Adapter(
             "is_valid(a memoryview of a part)": 16_374,
             "is_valid(a range of a bytearray)": 16_374,
             "is_valid(a range of a memoryview)": 16_374,
+            "is_valid(a range of a str in its own characters)": 15_253,
             "is_valid(a range of a str)": 15_373,
+            "is_valid(a range of bytes in its own characters)": 16_275,
             "is_valid(a range of bytes)": 16_374,
             "is_valid(bytearray)": 16_374,
             "is_valid(bytes)": 16_374,
@@ -1199,7 +1257,9 @@ ADAPTER = Adapter(
             "parse_ipv4_network(a memoryview of a part)": 199,
             "parse_ipv4_network(a range of a bytearray)": 199,
             "parse_ipv4_network(a range of a memoryview)": 199,
+            "parse_ipv4_network(a range of a str in its own characters)": 149,
             "parse_ipv4_network(a range of a str)": 150,
+            "parse_ipv4_network(a range of bytes in its own characters)": 198,
             "parse_ipv4_network(a range of bytes)": 199,
             "parse_ipv4_network(bytearray)": 199,
             "parse_ipv4_network(bytes)": 199,
@@ -1209,7 +1269,9 @@ ADAPTER = Adapter(
             "parse_ipv6_network(a memoryview of a part)": 149,
             "parse_ipv6_network(a range of a bytearray)": 149,
             "parse_ipv6_network(a range of a memoryview)": 149,
+            "parse_ipv6_network(a range of a str in its own characters)": 110,
             "parse_ipv6_network(a range of a str)": 111,
+            "parse_ipv6_network(a range of bytes in its own characters)": 148,
             "parse_ipv6_network(a range of bytes)": 149,
             "parse_ipv6_network(bytearray)": 149,
             "parse_ipv6_network(bytes)": 149,
@@ -1222,7 +1284,9 @@ ADAPTER = Adapter(
             "read(a memoryview of a part)": 16_374,
             "read(a range of a bytearray)": 16_374,
             "read(a range of a memoryview)": 16_374,
+            "read(a range of a str in its own characters)": 15_253,
             "read(a range of a str)": 15_373,
+            "read(a range of bytes in its own characters)": 16_275,
             "read(a range of bytes)": 16_374,
             "read(bytearray)": 16_374,
             "read(bytes)": 16_374,
@@ -1232,7 +1296,9 @@ ADAPTER = Adapter(
             "read_int(a memoryview of a part)": 1_171,
             "read_int(a range of a bytearray)": 1_171,
             "read_int(a range of a memoryview)": 1_171,
+            "read_int(a range of a str in its own characters)": 917,
             "read_int(a range of a str)": 928,
+            "read_int(a range of bytes in its own characters)": 1_160,
             "read_int(a range of bytes)": 1_171,
             "read_int(bytearray)": 1_171,
             "read_int(bytes)": 1_171,
@@ -1242,7 +1308,9 @@ ADAPTER = Adapter(
             "read_str(a memoryview of a part)": 16_374,
             "read_str(a range of a bytearray)": 16_374,
             "read_str(a range of a memoryview)": 16_374,
+            "read_str(a range of a str in its own characters)": 15_253,
             "read_str(a range of a str)": 15_373,
+            "read_str(a range of bytes in its own characters)": 16_275,
             "read_str(a range of bytes)": 16_374,
             "read_str(bytearray)": 16_374,
             "read_str(bytes)": 16_374,
@@ -1252,19 +1320,24 @@ ADAPTER = Adapter(
             "read_value(a memoryview of a part)": 16_374,
             "read_value(a range of a bytearray)": 16_374,
             "read_value(a range of a memoryview)": 16_374,
+            "read_value(a range of a str in its own characters)": 15_253,
             "read_value(a range of a str)": 15_373,
+            "read_value(a range of bytes in its own characters)": 16_275,
             "read_value(a range of bytes)": 16_374,
             "read_value(bytearray)": 16_374,
             "read_value(bytes)": 16_374,
             "read_value(memoryview)": 16_374,
             "read_value(str)": 15_373,
+            "try_decode_punycode(a range of a str in its own characters)": 161,
             "try_decode_punycode(a range of a str)": 162,
             "try_decode_punycode(str)": 162,
             "try_parse_ipv4_network(a bytes whose methods lie)": 199,
             "try_parse_ipv4_network(a memoryview of a part)": 199,
             "try_parse_ipv4_network(a range of a bytearray)": 199,
             "try_parse_ipv4_network(a range of a memoryview)": 199,
+            "try_parse_ipv4_network(a range of a str in its own characters)": 149,
             "try_parse_ipv4_network(a range of a str)": 150,
+            "try_parse_ipv4_network(a range of bytes in its own characters)": 198,
             "try_parse_ipv4_network(a range of bytes)": 199,
             "try_parse_ipv4_network(bytearray)": 199,
             "try_parse_ipv4_network(bytes)": 199,
@@ -1274,7 +1347,9 @@ ADAPTER = Adapter(
             "try_parse_ipv6_network(a memoryview of a part)": 149,
             "try_parse_ipv6_network(a range of a bytearray)": 149,
             "try_parse_ipv6_network(a range of a memoryview)": 149,
+            "try_parse_ipv6_network(a range of a str in its own characters)": 110,
             "try_parse_ipv6_network(a range of a str)": 111,
+            "try_parse_ipv6_network(a range of bytes in its own characters)": 148,
             "try_parse_ipv6_network(a range of bytes)": 149,
             "try_parse_ipv6_network(bytearray)": 149,
             "try_parse_ipv6_network(bytes)": 149,
@@ -1284,7 +1359,9 @@ ADAPTER = Adapter(
             "try_read(a memoryview of a part)": 16_374,
             "try_read(a range of a bytearray)": 16_374,
             "try_read(a range of a memoryview)": 16_374,
+            "try_read(a range of a str in its own characters)": 15_253,
             "try_read(a range of a str)": 15_373,
+            "try_read(a range of bytes in its own characters)": 16_275,
             "try_read(a range of bytes)": 16_374,
             "try_read(bytearray)": 16_374,
             "try_read(bytes)": 16_374,
@@ -1294,7 +1371,9 @@ ADAPTER = Adapter(
             "try_read_int(a memoryview of a part)": 1_171,
             "try_read_int(a range of a bytearray)": 1_171,
             "try_read_int(a range of a memoryview)": 1_171,
+            "try_read_int(a range of a str in its own characters)": 917,
             "try_read_int(a range of a str)": 928,
+            "try_read_int(a range of bytes in its own characters)": 1_160,
             "try_read_int(a range of bytes)": 1_171,
             "try_read_int(bytearray)": 1_171,
             "try_read_int(bytes)": 1_171,
@@ -1304,7 +1383,9 @@ ADAPTER = Adapter(
             "try_read_str(a memoryview of a part)": 16_374,
             "try_read_str(a range of a bytearray)": 16_374,
             "try_read_str(a range of a memoryview)": 16_374,
+            "try_read_str(a range of a str in its own characters)": 15_253,
             "try_read_str(a range of a str)": 15_373,
+            "try_read_str(a range of bytes in its own characters)": 16_275,
             "try_read_str(a range of bytes)": 16_374,
             "try_read_str(bytearray)": 16_374,
             "try_read_str(bytes)": 16_374,
@@ -1314,7 +1395,9 @@ ADAPTER = Adapter(
             "try_read_value(a memoryview of a part)": 16_374,
             "try_read_value(a range of a bytearray)": 16_374,
             "try_read_value(a range of a memoryview)": 16_374,
+            "try_read_value(a range of a str in its own characters)": 15_253,
             "try_read_value(a range of a str)": 15_373,
+            "try_read_value(a range of bytes in its own characters)": 16_275,
             "try_read_value(a range of bytes)": 16_374,
             "try_read_value(bytearray)": 16_374,
             "try_read_value(bytes)": 16_374,

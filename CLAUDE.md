@@ -191,8 +191,8 @@ broken.
   and its bound, of a read and of a write, and holds nothing of the caller's text, its
   surroundings in a range, or its octets.
 - **The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
-  hold**, for an assessor to read against the hub's README. There are 17 such lines at the pin,
-  and an eighteenth on a host past Unicode 15.1:
+  hold**, for an assessor to read against the hub's README. There are 50 such lines at the pin,
+  and a fifty-first on a host past Unicode 15.1:
   - ten sections of the README stated as asking a port nothing of their own, each with why: What
     a refusal holds, The formats, A write, The length of a text, The reasons, The options, The
     choices, The Unicode version, Disputed cases and The tools. Each rule they state is asked
@@ -212,8 +212,20 @@ broken.
     read alone. The value of each is its text, and `write_str` writes every such text;
   - the statement that 15.1 is the newest version of Unicode the hub's README states its answers
     for, from its table of a floor and a ceiling, which the reader does not read; and, on a host of
-    a version past it, that the host is past it. The reader compares the versions as tuples, so it
-    gives this of 3.13's `15.1.0` as well, which is no version past `15.1`.
+    a version past it, that the host is past it;
+  - of each format but `uri-template-expansion`, that the parts of the input a refusal must not
+    hold whatever their length are the adapter's, `_input_parts`: the whole input, since a refusal
+    holds nothing of it in every port (What a refusal holds). The reader reads each case again
+    with its digits and letters moved, and holds a refusal of the same kind, name and figures to
+    the same words, so that a part of one or two characters is held too;
+  - of the same sixteen formats, the reads that hold nothing so, whose refusal is another where
+    the input is moved, or whose input has no digit or letter, by format with their number;
+  - that `uri-template-expansion` names no part: its cases hold no input, and a write's refusal is
+    not held so.
+- **Each format's refusals are of its own classes**, held by `type(error) is`: the adapter states
+  the syntax and constraint classes The formats name for it, a limit's for `punycode`, and an
+  `InternetTextError` or a `UriTemplateExpansionError` for a write (`refusal_class`). A refusal
+  for a set of networks or of schemes carries no figure but its constraint (`option_figures`).
 - **A write of Punycode past 256 code points raises `PunycodeLimitError`**, a limit and not a
   writer's refusal, as the hub's `docs/surface.md` names. The adapter states it as the writer's
   reason `TOO_LONG` given by the limit `TOO_LONG` (`writer_limits`), and the reader holds the write
