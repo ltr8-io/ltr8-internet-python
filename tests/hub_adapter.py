@@ -1403,9 +1403,18 @@ ADAPTER = Adapter(
     # The README's sections the reader does not read by their headings: what each asks.
     sections={
         "What a refusal holds": "the contract's rule, which the reader holds of every refusal",
-        "The formats": "its table of the formats, read for their names and held to the listing",
+        "The formats": (
+            "its table of the formats, read for their names and held to the listing; the index of"
+            " an expansion's refusal, which the hub says no case states, is held by"
+            " test_library.py::test_expansion_is_of_the_values_the_caller_gives"
+        ),
         "A write": "the writes of each format, asked through each case's value and text written",
-        "The length of a text": "the options of a length, asked through each case that sets them",
+        "The length of a text": (
+            "the options of a length, asked through each case that sets them; a limit of n code"
+            " points answered from at most 4n octets, which no case asks, is held by"
+            " test_library.py::test_octets_past_four_times_the_bound_are_refused_before_they_are"
+            "_decoded"
+        ),
         "The reasons": "the reasons, read and held to the listing",
         "The options": "its table of the options, read and held to the listing",
         "The choices": "the choices within families, asked through their cases",

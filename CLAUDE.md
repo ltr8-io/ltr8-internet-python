@@ -197,7 +197,12 @@ broken.
     a refusal holds, The formats, A write, The length of a text, The reasons, The options, The
     choices, The Unicode version, Disputed cases and The tools. Each rule they state is asked
     through the cases, the reader's own holds or the README's tables, and no function of the
-    library is asked for them beyond the formats' reads and writes;
+    library is asked for them beyond the formats' reads and writes, but two rules no case asks,
+    which the library's own tests hold, each named in its line: The length of a text's limit of n
+    code points answered from at most 4n octets
+    (`test_library.py::test_octets_past_four_times_the_bound_are_refused_before_they_are_decoded`),
+    and The formats' index of an expansion's refusal, which the hub says no case states
+    (`test_library.py::test_expansion_is_of_the_values_the_caller_gives`);
   - `cidr4-network: write` and `cidr6-network: write`, 11 and 9 values declined: a value with host
     bits, which an `IPv4Network` or `IPv6Network` cannot hold, and which `write_value` writes from
     its parts;
