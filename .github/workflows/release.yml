@@ -17,6 +17,13 @@ jobs:
           # The whole history: the tag's commit is looked for on main.
           fetch-depth: 0
 
+      # The hub's tools need Python 3.13, for Unicode data of 15.1, and run on it alone. It is set
+      # up first, so that the job's own comes first on the path.
+      - uses: actions/setup-python@v7
+        id: tools
+        with:
+          python-version: '3.13'
+
       # 3.12 is the oldest Python pyproject.toml admits. No cache: a cache is written by other runs,
       # and nothing they wrote goes into a release.
       - uses: actions/setup-python@v7
@@ -66,6 +73,8 @@ jobs:
 
       - name: Test
         run: pytest
+        env:
+          LTR8_HUB_TOOLS_PYTHON: ${{ steps.tools.outputs.python-path }}
 
       - name: Measure the dearest texts, which must be linear and within their budgets
         run: python scripts/measure.py --quick

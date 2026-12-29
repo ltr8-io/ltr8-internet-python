@@ -92,7 +92,11 @@ scripts/smoke.sh                     # installs the wheel into a fresh environme
 CI runs the job on Python 3.12.0, the oldest `pyproject.toml` admits, on `ubuntu-24.04`, and on the
 newest released line, 3.15, on `ubuntu-26.04`. The names of the two jobs, `Python 3.12` and
 `Python 3.15`, are what `main`'s protection asks for. The whole suite is also run by hand on 3.13
-and 3.14, whose Unicode is 15.1 and 16.0.
+and 3.14, whose Unicode is 15.1 and 16.0. The hub's tools, which the shared tests run to plant
+faults in a copy of the cases, need Python 3.13, for Unicode data of 15.1. So the job of 3.12.0,
+and the release's of 3.12, set up 3.13 as well, and name it in `LTR8_HUB_TOOLS_PYTHON` for the
+tests: the tool alone runs on it, and the library on the job's own. By hand on 3.12, set it to a
+Python of 3.13 or later.
 
 - The tests run against `src/`, and the editable install brings the dependency.
 - `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-internet` where that
@@ -187,7 +191,8 @@ broken.
   and its bound, of a read and of a write, and holds nothing of the caller's text, its
   surroundings in a range, or its octets.
 - **The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
-  hold**, for an assessor to read against the hub's README. There are 16 such lines at the pin:
+  hold**, for an assessor to read against the hub's README. There are 17 such lines at the pin,
+  and an eighteenth on a host past Unicode 15.1:
   - ten sections of the README stated as asking a port nothing of their own, each with why: What
     a refusal holds, The formats, A write, The length of a text, The reasons, The options, The
     choices, The Unicode version, Disputed cases and The tools. Each rule they state is asked
@@ -199,7 +204,15 @@ broken.
   - `mailbox: write`, `uri-reference: write`, `iri-reference: write` and `uri-template: write`, 199,
     305, 345 and 313 values declined: a text that no reading of the format admits, under the widest
     options, of which no `Mailbox`, `Iri` or `UriTemplate` can be made, since each is made by a
-    read alone. The value of each is its text, and `write_str` writes every such text.
+    read alone. The value of each is its text, and `write_str` writes every such text;
+  - the statement that 15.1 is the newest version of Unicode the hub's README states its answers
+    for, from its table of a floor and a ceiling, which the reader does not read; and, on a host of
+    a version past it, that the host is past it. The reader compares the versions as tuples, so it
+    gives this of 3.13's `15.1.0` as well, which is no version past `15.1`.
+- **A write of Punycode past 256 code points raises `PunycodeLimitError`**, a limit and not a
+  writer's refusal, as the hub's `docs/surface.md` names. The adapter states it as the writer's
+  reason `TOO_LONG` given by the limit `TOO_LONG` (`writer_limits`), and the reader holds the write
+  to that limit, of the README's figure 256, at no index and with no count.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`test_hub_suite.py::test_a_checkout_at_another_commit_or_none_is_a_fault` and
   `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and

@@ -1048,6 +1048,9 @@ def _format(kind: str) -> FormatAdapter:
         value_texts=_host_texts if kind in ("host", "host-port") else None,
         aside=_KINDS if kind in ("host", "host-port") else None,
         unasked=_unasked(kind),
+        # A write of Punycode past 256 code points raises the library's limit refusal, as the
+        # hub's docs/surface.md names, for the writer's reason of the same name.
+        writer_limits={"TOO_LONG": "TOO_LONG"} if kind == "punycode" else {},
     )
 
 
@@ -1099,6 +1102,9 @@ ADAPTER = Adapter(
     pin=PIN,
     root=ROOT,
     formats={kind: _format(kind) for kind in LISTINGS},
+    # The newest version the hub's README states its answers of a name for, in its table of a
+    # floor and a ceiling (The Unicode version).
+    unicode_ceiling="15.1",
     # The figures at the pin: the cases judged, and each entry point's questions over them.
     counts=Counts(
         run=9_102,
@@ -1370,16 +1376,6 @@ ADAPTER = Adapter(
         "idna_character_violation": "an IDNA2008 check of one label, which no case states",
         "idna_has_right_to_left": "the same",
         "idna_bidi_violation": "the same",
-        **dict.fromkeys(
-            (
-                "try_parse_ipv4_network",
-                "is_ipv4_network",
-                "try_parse_ipv6_network",
-                "is_ipv6_network",
-                "try_decode_punycode",
-            ),
-            "asked as a read of the adapter's object, by this name and the form given",
-        ),
     },
     refusal_classes={
         "syntax": _SYNTAX,
