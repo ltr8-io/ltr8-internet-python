@@ -32,16 +32,9 @@ from ltr8.internet import (
     UriTemplateFormat,
 )
 from ltr8.internet._errors import Constraint, InternetTextReason
-from tests.suite_reader import Refused
-from tests.test_conformance_suite import (
-    _AFTER,
-    _BEFORE,
-    _FORMATS,
-    _PLAIN,
-    DECLARED,
-    _cases,
-    format_of,
-)
+from tests import LONE
+from tests.hub.suite import ABSENT, open_hub
+from tests.hub_adapter import ADAPTER
 
 URI = IriFormat(grammar="uri")
 
@@ -233,31 +226,36 @@ def _refusal(read: Callable[..., object], text: str, pos: int, endpos: int) -> E
     return raised.value
 
 
+# A case's text is read as a range of a larger one, whose characters on either side would change
+# the answer if they were read, and whose length in UTF-8 is not its length.
+_BEFORE = '\u00e9/*;a="'
+_AFTER = f'";b=\U0001f600{LONE}/'
+
+
 def test_every_message_is_compared_whole() -> None:
     seen: set[tuple[str, str]] = set()
-    for case in _cases():
-        key = (case.format, getattr(case.outcome, "reason", ""))
+    for case in open_hub(ADAPTER).cases:
+        reason = (case.refused or {}).get("reason")
+        key = (case.format, str(reason))
         if (
-            case.capabilities & DECLARED
-            or not isinstance(case.outcome, Refused)
-            or case.value is not None
-            or case.text is None
+            reason is None
+            or case.value is not ABSENT
+            or case.input is None
             or case.options
-            or case.format not in _PLAIN | _FORMATS
             or key not in MESSAGES
             or key in seen
         ):
             continue
-        read = _PLAIN[case.format][0] if case.format in _PLAIN else format_of(case).read
+        adapted = ADAPTER.formats[case.format]
+        # The first read of each format is the one that raises.
+        read = getattr(adapted.make(None, None), adapted.reads[0].name)
         start = len(_BEFORE)
-        error = _refusal(
-            read, _BEFORE + str(case.text) + _AFTER, start, start + len(str(case.text))
-        )
+        error = _refusal(read, _BEFORE + case.input + _AFTER, start, start + len(case.input))
         seen.add(key)
         index = getattr(error, "index", None)
         expected = MESSAGES[key].format(index) if "{}" in MESSAGES[key] else MESSAGES[key]
         assert str(error) == expected, case.id
-        assert error.args == (expected, case.outcome.reason, index), case.id
+        assert error.args == (expected, reason, index), case.id
     assert seen == set(MESSAGES)
 
 
