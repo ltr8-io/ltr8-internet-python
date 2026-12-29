@@ -191,8 +191,8 @@ broken.
   and its bound, of a read and of a write, and holds nothing of the caller's text, its
   surroundings in a range, or its octets.
 - **The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
-  hold**, for an assessor to read against the hub's README. There are 50 such lines at the pin,
-  and a fifty-first on a host past Unicode 15.1:
+  hold**, for an assessor to read against the hub's README. There are 60 such lines at the pin,
+  and a sixty-first on a host past Unicode 15.1:
   - ten sections of the README stated as asking a port nothing of their own, each with why: What
     a refusal holds, The formats, A write, The length of a text, The reasons, The options, The
     choices, The Unicode version, Disputed cases and The tools. Each rule they state is asked
@@ -221,7 +221,11 @@ broken.
   - of the same sixteen formats, the reads that hold nothing so, whose refusal is another where
     the input is moved, or whose input has no digit or letter, by format with their number;
   - that `uri-template-expansion` names no part: its cases hold no input, and a write's refusal is
-    not held so.
+    not held so;
+  - of `host`, `host-port`, `host-name`, `uri-reference` and `iri-reference`, of `read_value` and
+    of `try_read_value`, that the value may be a text (`Handed.value_is_text`): a host name or a
+    component may be handed as a text equal to the one read, so no argument of the value function
+    is held to be no copy of the text.
 - **Each format's refusals are of its own classes**, held by `type(error) is`: the adapter states
   the syntax and constraint classes The formats name for it, a limit's for `punycode`, and an
   `InternetTextError` or a `UriTemplateExpansionError` for a write (`refusal_class`). A refusal
