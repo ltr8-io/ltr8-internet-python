@@ -230,8 +230,7 @@ a format refuses them; and `address_text`.
   read beyond `endpos`.
 - **A refusal is a `ValueError`** with a `reason` and an `index`, and nothing of the text: not the
   text, not a character of it. `index` is an `int`, and is `None` for the four reasons that name no
-  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`, and for a
-  host name's and a host and port's `write` of a value, whose text is no text of the caller's. A
+  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`. A
   format's option refuses with an `...ConstraintError` that names the `constraint`, but for the
   four that narrow the grammar, `refuse_idn`, `refuse_no_port`, `refuse_relative` and
   `refuse_fragment`, which refuse with a `...SyntaxError` of a reason, at an index, in its place in

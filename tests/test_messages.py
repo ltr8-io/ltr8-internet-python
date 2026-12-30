@@ -337,8 +337,9 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
 
 
 # The reasons of the four options that narrow a read, which no case of no option gives: each read
-# as a range past 0, so that the index is counted from the whole text's start, and each write of
-# a value, which names no index.
+# as a range past 0, so that the index is counted from the whole text's start. A write of a value
+# is refused as the read of its text, at that read's index, which
+# test_a_write_of_a_value_is_refused_as_the_read_of_its_text holds.
 OPTION_REASONS: list[tuple[Callable[..., object], str, str, int | None, str]] = [
     (
         HostNameFormat(refuse_idn=True).read,
