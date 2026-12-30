@@ -7,7 +7,9 @@ port; its patch is this port's own.
 
 The parsers become formats, each of which reads its type and writes it
 (ltr8-io/ltr8-io-standards#99). Against 1.0.0 it removes released names. Every answer of a read of
-a `str` is the answer 1.0.0 gave, but the count a length refusal now carries.
+a `str` is the answer 1.0.0 gave, but the count a length refusal now carries, and the four options
+that 1.0.0 refused as constraints, which are renamed, inverted and refused as syntax
+(ltr8-io/ltr8-internet#80, under What it must change).
 
 What a caller of 1.0.0 loses:
 
@@ -26,11 +28,11 @@ What it gains:
 - Eleven formats, each an immutable object made by its constructor of keywords:
   `Ipv4AddressFormat` and `Ipv6AddressFormat` (`within`, `excluding`), `Ipv4NetworkFormat` and
   `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`), `EuiFormat` (`width`,
-  `'eui48'` or `'eui64'`), `HostNameFormat` (`allow_idn`), `HostFormat`, `HostPortFormat`
-  (`allow_idn`, `allow_no_port`, `min_port`, `max_port`), `MailboxFormat`
+  `'eui48'` or `'eui64'`), `HostNameFormat` (`refuse_idn`), `HostFormat`, `HostPortFormat`
+  (`refuse_idn`, `refuse_no_port`, `min_port`, `max_port`), `MailboxFormat`
   (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`), `IriFormat`
-  (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `allow_relative`,
-  `allow_fragment`) and `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each takes
+  (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `refuse_relative`,
+  `refuse_fragment`) and `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each takes
   `read_refusal` and `write_refusal` too, has `STANDARD`, the format of no option, and answers what
   holds in it, the defaults included.
 - Each format's reads: `read`, of its type, `read_str`, the text as given, and `read_value`, a
@@ -74,6 +76,38 @@ What it gains:
   under what a caller must change.
 
 What it must change:
+
+- Breaking: the four boolean options that were on where unset, and refused as a constraint named
+  for the option, are gone, with their constraints, and no alias of them is kept
+  (ltr8-io/ltr8-internet#80). In their place are four options that are off where unset, as every
+  boolean option of the family is, and narrow the grammar: each refuses for a reason of the read,
+  as a `...SyntaxError` with an index, in its place in the read's order (the hub's
+  `conformance/cases/README.md`, The reasons):
+
+  | 1.0.0 | Now | Refused for, at |
+  |---|---|---|
+  | `allow_idn=False` of a host name and a host and port, the constraint `ALLOW_IDN` | `refuse_idn=True` | a label that begins `xn--` in any case, or holds a character beyond ASCII, a lone surrogate and a maximal subpart of octets among them: `INTERNATIONALIZED_LABEL` at the label's start, judged first of the label's checks but its size, and of a host and port `HOST` at that index, whose `__cause__` is the name's `INTERNATIONALIZED_LABEL` |
+  | `allow_no_port=False` of a host and port, the constraint `ALLOW_NO_PORT` | `refuse_no_port=True` | no `:` after the host, or nothing after it: `MISSING_PORT` at the text's length, after the host's own refusal and before the port's characters |
+  | `allow_relative=False` of a reference, the constraint `ALLOW_RELATIVE` | `refuse_relative=True` | no scheme: `MISSING_SCHEME` at 0, before every component, and under the `'uri'` grammar after `NON_ASCII` |
+  | `allow_fragment=False` of a reference, the constraint `ALLOW_FRAGMENT` | `refuse_fragment=True` | a `#`: `FRAGMENT` at the first `#`, after every fault before it and before the fragment's characters |
+
+  A caller who set an option to `False` sets the new one to `True`; one who left it unset, or set
+  it `True`, leaves the new one unset. A refusal that was a `HostNameConstraintError`, a
+  `HostPortConstraintError` or an `IriConstraintError` of the four constraints is a
+  `HostSyntaxError`, a `HostPortSyntaxError` or an `IriSyntaxError`, each a `ValueError` and an
+  `InternetError` still, of `reason` and `index`, where code that matched `error.constraint`
+  matches `error.reason`. The reasons `INTERNATIONALIZED_LABEL`, `MISSING_PORT`, `MISSING_SCHEME`
+  and `FRAGMENT` are added to `HostReason`, `HostPortReason` and `IriReason`, and the constraints
+  `ALLOW_IDN`, `ALLOW_NO_PORT`, `ALLOW_RELATIVE` and `ALLOW_FRAGMENT` leave `Constraint`.
+- Breaking: `HostNameConstraintError` is gone, since a host name has no constraint left, and a
+  `HostParserError` is a `HostSyntaxError` alone. A host name format's `ReadRefusal` and
+  `WriteRefusal` have `syntax` alone, and a host and port format's `syntax` and `bound`: neither
+  asks a caller's refusal for `constraint`, and a refusal that has one is still taken.
+- A host name's and a host and port's `write` of a value refused under the new options hand the
+  write refusal no index, and the library's refusal has `index` `None` and a message that names no
+  place: the text written is the library's writing of the value, and no text of the caller's.
+  `write_str` of the caller's text is refused at the index its read gives.
+- A format made without the four answers every text and every value as before.
 
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
 - `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option

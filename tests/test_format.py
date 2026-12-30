@@ -266,10 +266,17 @@ def test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why() -
         (Ipv6NetworkFormat, {"max_prefix": 7}, "::/8", "bound", ("MAX_PREFIX", 8, 7)),
         (Ipv6NetworkFormat, {"within": ["::/64"]}, "::/8", "constraint", ("WITHIN",)),
         (HostNameFormat, {}, "a..b", "syntax", ("EMPTY_LABEL", 2)),
-        (HostNameFormat, {"allow_idn": False}, "\u00fc", "constraint", ("ALLOW_IDN",)),
+        (
+            HostNameFormat,
+            {"refuse_idn": True},
+            "a.\u00fc",
+            "syntax",
+            ("INTERNATIONALIZED_LABEL", 2),
+        ),
         (HostFormat, {}, "[::1", "syntax", ("NOT_IPV6", 4)),
         (HostPortFormat, {}, "a:x", "syntax", ("PORT", 2)),
-        (HostPortFormat, {"allow_no_port": False}, "a", "constraint", ("ALLOW_NO_PORT",)),
+        (HostPortFormat, {"refuse_idn": True}, "a.XN--a:1", "syntax", ("HOST", 2)),
+        (HostPortFormat, {"refuse_no_port": True}, "a:", "syntax", ("MISSING_PORT", 2)),
         (HostPortFormat, {"max_port": 79}, "a:80", "bound", ("MAX_PORT", 80, 79)),
         (HostPortFormat, {"min_port": 81}, "a:80", "bound", ("MIN_PORT", 80, 81)),
         (MailboxFormat, {}, "ab", "syntax", ("MISSING_AT", 2)),
@@ -282,8 +289,8 @@ def test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why() -
         ),
         (IriFormat, {"min_length": 5}, "a\U0001f600", "length", ("MIN_LENGTH", 2, 5)),
         (IriFormat, {"schemes": ["b"]}, "a:x", "constraint", ("SCHEMES", 1)),
-        (IriFormat, {"allow_relative": False}, "/x", "constraint", ("ALLOW_RELATIVE", None)),
-        (IriFormat, {"allow_fragment": False}, "ab:#", "constraint", ("ALLOW_FRAGMENT", 2)),
+        (IriFormat, {"refuse_relative": True}, "/x", "syntax", ("MISSING_SCHEME", 0)),
+        (IriFormat, {"refuse_fragment": True}, "ab:#", "syntax", ("FRAGMENT", 3)),
         (IriFormat, {"grammar": "uri"}, "\u00e9", "syntax", ("NON_ASCII", 0)),
         (UriTemplateFormat, {}, "{a", "syntax", ("UNCLOSED_EXPRESSION", 0)),
         (UriTemplateFormat, {"max_level": 2}, "{a,b}", "bound", ("MAX_LEVEL", 3, 2)),
@@ -368,11 +375,24 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
             lambda f: f.write(IPv4Network("10.0.0.0/8")),
             ("bound", "10.0.0.0/8", "MAX_PREFIX", 8, 7),
         ),
+        # A value written is the library's text, and no place in it is named.
         (
             HostNameFormat,
-            {"allow_idn": False},
-            lambda f: f.write(HostNameFormat.STANDARD.read("xn--bcher-kva")),
-            ("constraint", "b\u00fccher", "ALLOW_IDN"),
+            {"refuse_idn": True},
+            lambda f: f.write(HostNameFormat.STANDARD.read("a.xn--bcher-kva")),
+            ("syntax", "a.b\u00fccher", "INTERNATIONALIZED_LABEL", None),
+        ),
+        (
+            HostPortFormat,
+            {"refuse_idn": True, "refuse_no_port": True},
+            lambda f: f.write(HostPort(HostNameFormat.STANDARD.read("a.XN--BCHER-KVA"))),
+            ("syntax", "a.b\u00fccher", "HOST", None),
+        ),
+        (
+            HostPortFormat,
+            {"refuse_idn": True, "refuse_no_port": True},
+            lambda f: f.write(HostPort(IPv6Address("::1"))),
+            ("syntax", "[::1]", "MISSING_PORT", None),
         ),
         (
             HostPortFormat,
@@ -443,9 +463,9 @@ def test_a_write_answers_the_text_it_reads_back_and_writes_no_text_it_refuses() 
     assert not URI.is_writable(wide)
     assert IriFormat.STANDARD.is_writable(wide)
     named = HostNameFormat.STANDARD.read("\u00fc")
-    assert not HostNameFormat(allow_idn=False).is_writable(named)
-    assert not HostPortFormat(allow_idn=False).is_writable(HostPort(named, 1))
-    assert not HostPortFormat(allow_no_port=False).is_writable(HostPort(named))
+    assert not HostNameFormat(refuse_idn=True).is_writable(named)
+    assert not HostPortFormat(refuse_idn=True).is_writable(HostPort(named, 1))
+    assert not HostPortFormat(refuse_no_port=True).is_writable(HostPort(named))
     level = UriTemplateFormat.STANDARD.read("{a:1}")
     assert not UriTemplateFormat(max_level=3).is_writable(level)
     long = IriFormat(max_length=20).read("a" * 20)
@@ -576,6 +596,9 @@ QUIET_TEXTS = [
     "1.2.3.4.5",
     "::1.2.3.x",
     "a\u200d",
+    "a#b",
+    "a:",
+    "XN--a.b",
 ]
 
 
@@ -607,12 +630,14 @@ def test_a_quiet_read_and_the_checks_call_no_refusal_and_make_no_exception() -> 
             (Ipv6AddressFormat, {}),
             (Ipv4NetworkFormat, {"max_prefix": 4}),
             (Ipv6NetworkFormat, {}),
-            (HostNameFormat, {"allow_idn": False}),
+            (HostNameFormat, {"refuse_idn": True}),
             (HostFormat, {}),
             (HostPortFormat, {"min_port": 100}),
+            (HostPortFormat, {"refuse_idn": True, "refuse_no_port": True}),
             (MailboxFormat, {"allow_dot_atom_domain": True, "max_length": 5}),
             (IriFormat, {"schemes": ["x"], "max_length": 8}),
             (IriFormat, {"grammar": "uri"}),
+            (IriFormat, {"refuse_relative": True, "refuse_fragment": True}),
             (UriTemplateFormat, {"max_level": 1}),
         )
     ]

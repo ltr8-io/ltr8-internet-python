@@ -59,11 +59,12 @@ def _problem_of_ldh(label: str) -> tuple[str, int] | None:
     return None
 
 
-def scan_host_name(s: str, start: int, end: int) -> Name | Fail:
+def scan_host_name(s: str, start: int, end: int, *, refuse_idn: bool = False) -> Name | Fail:
     """
     The whole text judged first, then each label from the left, then the name. ``NAME_TOO_LONG``
     comes after every label, so that a fault later in the text is the one reported, and a name
-    already known to be too long keeps no label.
+    already known to be too long keeps no label. Under ``refuse_idn`` a label that is
+    internationalized is refused first of its checks but its size, and IDNA's rules never judge it.
     """
     if start == end:
         return Fail("EMPTY", start)
@@ -93,6 +94,9 @@ def scan_host_name(s: str, start: int, end: int) -> Name | Fail:
         label = written.lower() if written.isascii() else written.translate(_FOLD)
         if label.isascii():
             if label.startswith("xn--"):
+                # Folded to lower case, so that ``XN--`` is one too.
+                if refuse_idn:
+                    return Fail("INTERNATIONALIZED_LABEL", at)
                 u_label = _decode_a_label(label[4:], at)
                 if isinstance(u_label, Fail):
                     return u_label
@@ -103,8 +107,12 @@ def scan_host_name(s: str, start: int, end: int) -> Name | Fail:
                     return Fail(problem[0], at + problem[1])
                 u_label = a_label = label
         else:
+            # The size alone tells first: past 59 characters no label beyond ASCII is short enough
+            # as an A-label. A lone surrogate, and each maximal subpart of octets, is beyond ASCII.
             if len(label) > _LONGEST_U_LABEL:
                 return Fail("LABEL_TOO_LONG", at)
+            if refuse_idn:
+                return Fail("INTERNATIONALIZED_LABEL", at)
             problem = _problem_of_u_label(label)
             if problem is not None:
                 return Fail(problem[0], at + problem[1])
@@ -161,11 +169,11 @@ def _decode_a_label(rest: str, at: int) -> str | Fail:
     return decoded
 
 
-def scan_host(s: str, start: int, end: int) -> Name | bytes | Fail:
+def scan_host(s: str, start: int, end: int, *, refuse_idn: bool = False) -> Name | bytes | Fail:
     """
     A host: an IPv6 address, bracketed or bare, where the text begins ``[`` or holds ``:``; an IPv4
     address; digits and points that are no IPv4 address, refused; and a host name. The octets of an
-    address are 4 or 16.
+    address are 4 or 16. ``refuse_idn`` is a host name's, which a host and port hands on.
     """
     if (start < end and s[start] == "[") or s.find(":", start, end) >= 0:
         percent = s.find("%", start, end)
@@ -188,7 +196,7 @@ def scan_host(s: str, start: int, end: int) -> Name | bytes | Fail:
         return quad
     if start < end and _digits_and_points(s, start, end):
         return Fail("NOT_IPV4", quad.index)
-    return scan_host_name(s, start, end)
+    return scan_host_name(s, start, end, refuse_idn=refuse_idn)
 
 
 def _digits_and_points(s: str, start: int, end: int) -> bool:

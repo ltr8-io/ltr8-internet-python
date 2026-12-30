@@ -103,10 +103,11 @@ def figure(name: str, given: object) -> int:
     return int.__index__(given)
 
 
-def flag(name: str, given: object, default: bool) -> bool:
-    """An option that is a ``bool``, at ``default`` where it is unset, None, as 1.0.0 reads it."""
+def flag(name: str, given: object) -> bool:
+    """An option that is a ``bool``, false where it is unset, None, as 1.0.0 reads it: every
+    boolean option is off when unset, and off is the standard's reading."""
     if given is None:
-        return default
+        return False
     if not real(given, bool):
         raise TypeError(f"{name} must be a bool, not {type(given).__name__}")
     return bool(given)
@@ -244,17 +245,19 @@ class Format:
 
     # The writes.
 
-    def _written(self, text: str) -> str:
+    def _written(self, text: str, *, placed: bool = True) -> str:
         """
         The text, where the format's read reads it whole, or the exception the write refusal
-        answers: handed the text, or, for a length, no text.
+        answers: handed the text, or, for a length, no text. A write of a value whose text is the
+        library's own writing of it, not ``placed``, hands a syntax refusal no index: no text of
+        the caller's holds the place.
         """
         found, _, _, piece = self._judge(text, 0, END)
         if piece is not None:
             return piece
         refusal = self._write_refusal
         if isinstance(found, Fail):
-            raise refusal.syntax(text, self, found.reason, found.index)
+            raise refusal.syntax(text, self, found.reason, found.index if placed else None)
         if isinstance(found, LengthFault):
             raise refusal.length(self, found.constraint, code_point_length(text), found.bound)
         if isinstance(found, BoundFault):

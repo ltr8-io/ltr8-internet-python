@@ -10,8 +10,9 @@ from tests.hub_adapter import ADAPTER
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 
-# The public names of 1.0.0 that the formats took the place of.
+# The public names of 1.0.0 that the formats, and their syntax refusals, took the place of.
 REMOVED = [
+    "HostNameConstraintError",
     "HostNameParser",
     "HostPortParser",
     "IPv4AddressParser",
@@ -102,8 +103,8 @@ def test_the_conformance_figures_are_the_suites() -> None:
     # The prose as one line, which is wrapped.
     section = " ".join(README[README.index("## Conformance") : README.index("## Unicode")].split())
     assert f"{ADAPTER.counts.run:,} cases of 41 files, written to version 3" in section
-    assert "The port lacks no capability, and runs every case: the 1,541 of octets" in section
-    assert "the 121 of a lone surrogate" in section
+    assert "The port lacks no capability, and runs every case: the 1,543 of octets" in section
+    assert "the 123 of a lone surrogate" in section
     assert "the 25 that name a network of the other family" in section
     assert "the 20 of a prefix of a list or a map" in section
     assert "the 15 of an option below 0" in section
@@ -116,8 +117,8 @@ def test_the_conformance_figures_are_the_suites() -> None:
     hub = open_hub(ADAPTER)
     table = (hub.root / "conformance" / "cases" / "README.md").read_text(encoding="utf-8")
     for name, figure in (
-        ("octets", "1,541"),
-        ("lone_surrogates", "121"),
+        ("octets", "1,543"),
+        ("lone_surrogates", "123"),
         ("other_family_network", "25"),
         ("PREFIX_OF_COMPOSITE", "20"),
         ("write_options", "358"),
