@@ -2022,6 +2022,191 @@ def test_under_refuse_idn_the_cause_of_host_is_the_names_refusal_under_it() -> N
     assert no_port.value.__cause__ is None
 
 
+class _HostHanded(Exception):
+    """What a caller's host and port refusal answers: all its ``syntax`` was handed after the
+    format."""
+
+
+class _HostRefusal:
+    """A caller's refusal of a host and port, of the protocol's own parameters, each by position."""
+
+    def syntax(self, *handed: Any) -> Exception:
+        return _HostHanded(*handed)
+
+    def bound(self, *handed: Any) -> Exception:
+        raise AssertionError("no bound is refused here")
+
+
+# Each kind of host fault a host and port meets, with the format's options, the text, the reason,
+# the index and the host's reason.
+_HOST_FAULTS: list[tuple[dict[str, Any], str, str, int | None, str]] = [
+    ({}, "a..b:1", "HOST", 2, "EMPTY_LABEL"),
+    ({}, ":1", "HOST", 0, "EMPTY"),
+    ({}, "a_b:1", "HOST", 1, "LABEL_CHARACTER"),
+    ({}, "-a:1", "HOST", 0, "LABEL_HYPHEN"),
+    ({}, "a" * 64 + ":1", "HOST", 0, "LABEL_TOO_LONG"),
+    ({}, ("a" * 60 + ".") * 5 + "a:1", "HOST_TOO_LONG", None, "NAME_TOO_LONG"),
+    ({}, "xn--zz:80", "HOST", 0, "NOT_AN_A_LABEL"),
+    ({"refuse_idn": True}, "xn--zz:80", "HOST", 0, "INTERNATIONALIZED_LABEL"),
+    ({"refuse_idn": True}, "b\u00fccher:1", "HOST", 0, "INTERNATIONALIZED_LABEL"),
+    ({}, "1.2.3.400:1", "HOST", 8, "NOT_IPV4"),
+    ({}, "[::g]:1", "HOST", 3, "NOT_IPV6"),
+    ({}, "[v1.x]:1", "HOST", 1, "NOT_IPV6"),
+]
+# Each reason of a host and port that is no fault of the host, which is handed no host's reason.
+_NOT_HOST: list[tuple[dict[str, Any], str, str, int]] = [
+    ({}, "a:x", "PORT", 2),
+    ({}, "a:99999", "PORT_RANGE", 2),
+    ({"refuse_no_port": True}, "a", "MISSING_PORT", 1),
+    ({"refuse_no_port": True, "refuse_idn": True}, "a:", "MISSING_PORT", 2),
+    ({}, "[::1", "UNCLOSED_IP_LITERAL", 0),
+    ({}, "[::1]x", "AFTER_IP_LITERAL", 5),
+    ({}, "::1:80", "UNBRACKETED_IPV6", 1),
+]
+
+
+def _library_answer(fmt: HostPortFormat, text: str) -> tuple[str, int | None, str | None]:
+    with pytest.raises(library.HostPortSyntaxError) as raised:
+        fmt.read(text)
+    cause = raised.value.__cause__
+    host = None if cause is None else cause.reason  # type: ignore[attr-defined]
+    return raised.value.reason, raised.value.index, host
+
+
+@pytest.mark.parametrize(("options", "text", "reason", "at", "host"), _HOST_FAULTS)
+def test_a_host_and_port_refusal_is_handed_the_hosts_reason(
+    options: dict[str, Any], text: str, reason: str, at: int | None, host: str
+) -> None:
+    # The library's own refusal is unchanged: the host's refusal is its cause.
+    plain = HostPortFormat(**options)
+    assert _library_answer(plain, text) == (reason, at, host)
+    caller = _HostRefusal()
+    fmt = HostPortFormat(**options, read_refusal=caller, write_refusal=caller)
+    # A read of the text, of a range of it, and of its octets: the host's reason, last.
+    for given, pos, moved in (
+        (text, 0, at),
+        ("\u00e9" + text + "\u00e9", 1, None if at is None else at + 1),
+        (("\u00e9" + text).encode(), 2, None if at is None else at + 2),
+    ):
+        with pytest.raises(_HostHanded) as read:
+            fmt.read(given, pos, pos + len(text) if pos == 1 else sys.maxsize)
+        assert read.value.args[0] is given
+        assert read.value.args[3] is fmt
+        assert read.value.args[4:] == (reason, moved, host)
+    # A write of the text as given is handed the same.
+    with pytest.raises(_HostHanded) as written:
+        fmt.write_str(text)
+    assert written.value.args == (text, fmt, reason, at, host)
+
+
+@pytest.mark.parametrize(("options", "text", "reason", "at"), _NOT_HOST)
+def test_a_reason_not_of_the_host_is_handed_no_hosts_reason(
+    options: dict[str, Any], text: str, reason: str, at: int
+) -> None:
+    assert _library_answer(HostPortFormat(**options), text) == (reason, at, None)
+    caller = _HostRefusal()
+    fmt = HostPortFormat(**options, read_refusal=caller, write_refusal=caller)
+    with pytest.raises(_HostHanded) as read:
+        fmt.read(text)
+    assert read.value.args[4:] == (reason, at, None)
+    with pytest.raises(_HostHanded) as written:
+        fmt.write_str(text)
+    assert written.value.args == (text, fmt, reason, at, None)
+
+
+def test_an_a_label_that_is_none_is_handed_by_the_formats_refuse_idn() -> None:
+    # The same HOST at the same index stands for two faults of the host, one for each format.
+    for idn, host in ((False, "NOT_AN_A_LABEL"), (True, "INTERNATIONALIZED_LABEL")):
+        caller = _HostRefusal()
+        fmt = HostPortFormat(refuse_idn=idn, read_refusal=caller, write_refusal=caller)
+        with pytest.raises(_HostHanded) as read:
+            fmt.read("xn--zz:80")
+        assert read.value.args[4:] == ("HOST", 0, host)
+        with pytest.raises(_HostHanded) as written:
+            fmt.write_str("xn--zz:80")
+        assert written.value.args[2:] == ("HOST", 0, host)
+
+
+def test_a_write_of_a_value_is_handed_the_hosts_reason_of_its_text() -> None:
+    caller = _HostRefusal()
+    both = HostPortFormat(
+        refuse_idn=True, refuse_no_port=True, read_refusal=caller, write_refusal=caller
+    )
+    named = HostPort(HostNameFormat.STANDARD.read("a.xn--bcher-kva"), 80)
+    with pytest.raises(_HostHanded) as host:
+        both.write(named)
+    assert host.value.args == ("a.b\u00fccher:80", both, "HOST", 2, "INTERNATIONALIZED_LABEL")
+    with pytest.raises(_HostHanded) as port:
+        both.write(HostPort(ipaddress.IPv6Address("::1")))
+    assert port.value.args == ("[::1]", both, "MISSING_PORT", 5, None)
+    # The library's own write refusal makes the read's refusal of that text.
+    plain = HostPortFormat(refuse_idn=True)
+    with pytest.raises(library.HostPortSyntaxError) as raised:
+        plain.write(named)
+    assert _library_answer(plain, "a.b\u00fccher:80") == ("HOST", 2, "INTERNATIONALIZED_LABEL")
+    assert raised.value.args == ("the host is refused, as index 2 shows", "HOST", 2)
+    assert raised.value.__cause__.args[1:] == ("INTERNATIONALIZED_LABEL", 2)  # type: ignore[union-attr]
+
+
+def test_the_librarys_host_and_port_refusal_takes_only_a_hosts_reason_that_fits() -> None:
+    reading: Any = HostPortFormat.DEFAULT_READ_REFUSAL
+    writing: Any = HostPortFormat.DEFAULT_WRITE_REFUSAL
+    fmt = HostPortFormat.STANDARD
+    # Handed the host's reason, the cause is made of it, with no read of the text.
+    made = reading.syntax("not read", 0, 8, fmt, "HOST", 3, "EMPTY_LABEL")
+    assert type(made) is library.HostPortSyntaxError
+    assert made.args[1:] == ("HOST", 3)
+    assert made.__cause__.args[1:] == ("EMPTY_LABEL", 3)  # type: ignore[union-attr]
+    assert writing.syntax("not read", fmt, "HOST", 3, "EMPTY_LABEL").__cause__.args[1:] == (
+        "EMPTY_LABEL",
+        3,
+    )
+    long = reading.syntax("x", 0, 1, fmt, "HOST_TOO_LONG", None, "NAME_TOO_LONG")
+    assert long.__cause__.args[1:] == ("NAME_TOO_LONG", None)
+    assert reading.syntax("x", 0, 1, fmt, "PORT", 2, None).__cause__ is None
+    # One that does not fit is refused, and makes no refusal with a wrong cause or none.
+    for reason, index, host in (
+        ("HOST", 3, None),
+        ("HOST", 3, "NAME_TOO_LONG"),
+        ("HOST", 3, "NO_SUCH_REASON"),
+        ("HOST_TOO_LONG", None, "EMPTY_LABEL"),
+        ("HOST_TOO_LONG", None, None),
+        ("PORT", 2, "EMPTY_LABEL"),
+        ("MISSING_PORT", 1, "INTERNATIONALIZED_LABEL"),
+    ):
+        with pytest.raises(ValueError, match="does not fit") as misfit:
+            reading.syntax("x", 0, 1, fmt, reason, index, host)
+        assert type(misfit.value) is ValueError
+        with pytest.raises(ValueError, match="does not fit"):
+            writing.syntax("x", fmt, reason, index, host)
+    with pytest.raises(TypeError, match="a str or None"):
+        reading.syntax("x", 0, 1, fmt, "HOST", 3, 1)
+    # The parameters of before, with no host's reason, are refused by Python's own call.
+    with pytest.raises(TypeError):
+        reading.syntax("x", 0, 1, fmt, "HOST", 3)
+    with pytest.raises(TypeError):
+        writing.syntax("x", fmt, "HOST", 3)
+
+
+def test_a_callers_refusal_of_the_parameters_of_before_is_a_type_error_when_called() -> None:
+    class Before:
+        def syntax(
+            self, text: object, pos: int, endpos: int, fmt: object, r: str, i: Any, /
+        ) -> Exception:
+            return LookupError()
+
+        def bound(self, *handed: Any) -> Exception:
+            return LookupError()
+
+    # A typed caller is told so by the type checker, since the protocol has one more parameter.
+    before: Any = Before()
+    fmt = HostPortFormat(read_refusal=before)
+    # The format is made, since a refusal is held only to its methods' names, and reads.
+    assert fmt.read("a:1").port == 1
+    with pytest.raises(TypeError, match="positional argument"):
+        fmt.read("a..b:1")
+
+
 def test_the_errors_are_the_documented_classes() -> None:
     assert issubclass(library.InternetSyntaxError, InternetError)
     assert issubclass(InternetConstraintError, InternetError)

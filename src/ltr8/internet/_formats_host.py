@@ -6,7 +6,7 @@ under one set of options.
 
 from collections.abc import Callable
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any, ClassVar, Protocol, cast, final
+from typing import Any, ClassVar, Protocol, cast, final, get_args
 
 from ._address import address_text, is_plain_address, scope_of
 from ._errors import (
@@ -25,6 +25,7 @@ from ._format import (
     Format,
     Found,
     LibraryReadRefusal,
+    LibraryWriteRefusal,
     flag,
     library,
     made,
@@ -34,11 +35,10 @@ from ._format import (
 from ._frozen import no_subclass, real
 from ._hostport import HostPort, check_port, host_port_error
 from ._name import Host, HostName, host_of
-from ._octets import Octets, range_text
+from ._octets import Octets
 from ._scan_address import IPV4_WIDTH
 from ._scan_mailbox import HostAndPort, scan_host_port
 from ._scan_name import Name, scan_host, scan_host_name
-from ._text import part, span
 
 
 @final
@@ -513,10 +513,16 @@ class HostPortFormat(Format):
             fmt: "HostPortFormat",
             reason: HostPortReason,
             index: int | None,
+            host: HostReason | None,
             /,
         ) -> Exception:
-            """The range is no host and port, or one that ``refuse_idn`` or ``refuse_no_port``
-            refuses."""
+            """
+            The range is no host and port, or one that ``refuse_idn`` or ``refuse_no_port``
+            refuses. ``host`` is the reason of the host's own refusal, read under the format's
+            ``refuse_idn``, for ``'HOST'`` and for ``'HOST_TOO_LONG'``, whose host's reason is
+            ``'NAME_TOO_LONG'``; it is None for every other reason. The index of ``'HOST'`` is
+            the place of the host's fault.
+            """
             ...
 
         def bound(
@@ -540,12 +546,19 @@ class HostPortFormat(Format):
         """
 
         def syntax(
-            self, text: str, fmt: "HostPortFormat", reason: HostPortReason, index: int | None, /
+            self,
+            text: str,
+            fmt: "HostPortFormat",
+            reason: HostPortReason,
+            index: int | None,
+            host: HostReason | None,
+            /,
         ) -> Exception:
             """
             The text to write as given is no host and port, or the host and port is one that
             ``refuse_idn`` or ``refuse_no_port`` refuses. A write of a ``HostPort`` is handed the
-            text it would have written, and the index the read of that text gives.
+            text it would have written, and the index and the host's reason the read of that
+            text gives, as ``ReadRefusal.syntax`` is.
             """
             ...
 
@@ -559,12 +572,16 @@ class HostPortFormat(Format):
     """The format of no option, and the library's refusals."""
     DEFAULT_READ_REFUSAL: ClassVar[ReadRefusal]
     """The library's refusal of a read: a ``HostPortSyntaxError``, whose ``__cause__`` is the
-    host's own ``HostSyntaxError`` where the host was refused, or a ``HostPortConstraintError``,
-    holding nothing of the text."""
+    host's own ``HostSyntaxError``, of the host's reason it is handed, where the host was refused,
+    or a ``HostPortConstraintError``, holding nothing of the text. Its ``syntax`` called with a
+    host's reason that does not fit the reason raises a ``ValueError``, or a ``TypeError`` where
+    it is neither a ``str`` nor None."""
     DEFAULT_WRITE_REFUSAL: ClassVar[WriteRefusal]
     """The library's refusal of a write: what its read's raises for the same text."""
 
     __slots__ = ("_idn", "_largest", "_least", "_no_port", "_read_refusal", "_write_refusal")
+
+    _hands_host: ClassVar[bool] = True
 
     _idn: bool
     _no_port: bool
@@ -772,31 +789,63 @@ class HostPortFormat(Format):
         return given | self._refusals_given()
 
 
+_NAMED = frozenset(get_args(HostReason)) - {"NAME_TOO_LONG"}
+
+
+def _host_of(reason: object, host: object) -> HostReason | None:
+    """
+    The host's reason handed with ``reason``, where it fits: a reason of the host's other than
+    ``'NAME_TOO_LONG'`` for ``'HOST'``, ``'NAME_TOO_LONG'`` for ``'HOST_TOO_LONG'``, and None for
+    every other reason. A caller who hands the library's refusal one that does not fit is
+    refused, so that no refusal is made with a wrong cause or none.
+    """
+    if host is not None and type(host) is not str:
+        raise TypeError("the host's reason is a str or None")
+    if reason == "HOST":
+        fits = host in _NAMED
+    elif reason == "HOST_TOO_LONG":
+        fits = host == "NAME_TOO_LONG"
+    else:
+        fits = host is None
+    if not fits:
+        raise ValueError(
+            "the host's reason does not fit: one of the host's for HOST, NAME_TOO_LONG for "
+            "HOST_TOO_LONG, and None for every other reason"
+        )
+    return cast("HostReason | None", host)
+
+
 class _HostPortReadRefusal(LibraryReadRefusal):
-    """The library's refusal of a host and port, whose refusal of the host is its cause."""
+    """
+    The library's refusal of a host and port, whose refusal of the host, of the host's reason it
+    is handed, is its cause.
+    """
 
     __slots__ = ()
 
-    def syntax(
-        self, text: object, pos: int, endpos: int, fmt: object, reason: Any, index: Any, /
+    def syntax(  # type: ignore[override]
+        self,
+        text: object,
+        pos: int,
+        endpos: int,
+        fmt: object,
+        reason: Any,
+        index: Any,
+        host: object,
+        /,
     ) -> Exception:
-        cause = None
-        if reason in ("HOST", "HOST_TOO_LONG"):
-            # The host's own reason is the scan's, read again from the range: the refusal is
-            # handed the text, and holds nothing of it.
-            if issubclass(type(text), str):
-                plain = cast(str, text)
-                start, end = span(plain, pos, endpos)
-                piece: str | None = part(plain, start, end)
-            else:
-                piece = range_text(text, pos, endpos)
-            # Read as the format read it, under its refuse_idn, whose refusal of the host is the
-            # cause. Handed an object that is no HostPortFormat, the cause is read under no option.
-            idn = type(fmt) is HostPortFormat and fmt._idn
-            found = None if piece is None else scan_host_port(piece, refuse_idn=idn)
-            if isinstance(found, Fail):
-                cause = found.cause
-        return host_port_error(reason, index, cause)
+        return host_port_error(reason, index, _host_of(reason, host))
+
+
+class _HostPortWriteRefusal(LibraryWriteRefusal):
+    """The library's refusal of a write of a host and port: what its read's raises."""
+
+    __slots__ = ()
+
+    def syntax(  # type: ignore[override]
+        self, text: Any, fmt: object, reason: Any, index: Any, host: object, /
+    ) -> Exception:
+        return self._read.syntax(text, 0, END, fmt, reason, index, host)  # type: ignore[call-arg]
 
 
 library(HostNameFormat, HostSyntaxError, None)
@@ -806,6 +855,7 @@ library(
     HostPortSyntaxError,
     HostPortConstraintError,
     _HostPortReadRefusal("HostPortFormat", HostPortSyntaxError, HostPortConstraintError),
+    _HostPortWriteRefusal,
 )
 HostNameFormat.STANDARD = HostNameFormat()
 HostFormat.STANDARD = HostFormat()

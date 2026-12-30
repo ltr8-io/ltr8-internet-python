@@ -50,7 +50,19 @@ What it gains:
   `length` are `bound`, of a network's prefix, a port and a template's level, handed the figure and
   its bound, `host_bits`, of a network's host bits, handed its prefix length, and a write's
   `unwritable`, handed the reason alone. A reference's `constraint` is handed the index past its
-  scheme. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol
+  scheme. A host and port's `syntax`, of a read and of a write, is handed one more argument, last:
+  the host's reason, a `HostReason`, for `HOST` and for `HOST_TOO_LONG` (whose host's reason is
+  `NAME_TOO_LONG`), read under the format's own `refuse_idn`, and `None` for every other reason,
+  so that a caller's refusal learns why the host was refused without reading the text again.
+  `xn--zz:80` is `HOST` at 0, handed `NOT_AN_A_LABEL` where `refuse_idn` is unset and
+  `INTERNATIONALIZED_LABEL` where it is set. A caller's refusal whose `syntax` takes the six
+  arguments of a read, or the four of a write, and no more, is still taken when the format is
+  made, since a refusal is held only to the names of its methods, but raises Python's own
+  `TypeError` when a read or a write refuses and calls it with one more positional argument; a
+  type checker reports it against the protocol. The library's own `syntax` of a host and port
+  makes its cause of the host's reason it is handed, and raises a `ValueError` where that reason
+  does not fit the reason, or a `TypeError` where it is neither a `str` nor `None`.
+  `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol
   names the package as its module, as every public class does: its `repr`, a signature and a type
   checker's message spell it `ltr8.internet.IriFormat.ReadRefusal`, and a pickle finds it there.
 - `InternetTextError`, a `ValueError` and no `InternetError`, with a `reason` of its own,

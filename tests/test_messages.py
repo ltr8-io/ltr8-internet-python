@@ -398,7 +398,10 @@ class _Handed:
     def __init__(self) -> None:
         self.handed: tuple[object, ...] = ()
 
-    def syntax(self, text: str, fmt: object, reason: str, index: int | None, /) -> Exception:
+    def syntax(
+        self, text: str, fmt: object, reason: str, index: int | None, /, *host: str | None
+    ) -> Exception:
+        # A host and port's is handed the host's reason as well, which another test holds.
         self.handed = (text, reason, index)
         return LookupError()
 
