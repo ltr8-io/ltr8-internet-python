@@ -57,8 +57,15 @@ class Parts:
     fragment: str | None
 
 
-def scan_reference(s: str, *, iri: bool) -> Parts | Fail:
-    """The reference read from the left, a character beyond ASCII of a URI refused first."""
+def scan_reference(
+    s: str, *, iri: bool, refuse_relative: bool = False, refuse_fragment: bool = False
+) -> Parts | Fail:
+    """
+    The reference read from the left, a character beyond ASCII of a URI refused first. Under
+    ``refuse_relative`` a reference with no scheme is refused once the delimiters are found, before
+    every component; under ``refuse_fragment`` one with a fragment is refused at its ``#``, after
+    the query and before the fragment's characters.
+    """
     if not iri:
         beyond = _NOT_ASCII.search(s)
         if beyond is not None:
@@ -74,6 +81,9 @@ def scan_reference(s: str, *, iri: bool) -> Parts | Fail:
     if found is not None:
         scheme = s[: found.end() - 1]
         at = found.end()
+    elif refuse_relative:
+        # The fault is an absence, which the family's rule puts at the start.
+        return Fail("MISSING_SCHEME", 0)
     userinfo = host = host_kind = port = None
     if s.startswith("//", at, hier_end):
         authority_end = s.find("/", at + 2, hier_end)
@@ -100,6 +110,8 @@ def scan_reference(s: str, *, iri: bool) -> Parts | Fail:
             return refused
         query = s[query_at + 1 : after_query]
     if fragment_at >= 0:
+        if refuse_fragment:
+            return Fail("FRAGMENT", fragment_at)
         refused = _characters(s, fragment_at + 1, size, ":@/?", iri, private=False)
         if refused is not None:
             return refused

@@ -110,10 +110,13 @@ class HostAndPort:
     port: int | None
 
 
-def scan_host_port(s: str) -> HostAndPort | Fail:
+def scan_host_port(
+    s: str, *, refuse_idn: bool = False, refuse_no_port: bool = False
+) -> HostAndPort | Fail:
     """
     ``host [":" port]``. The delimiters are found first, then the host is read as ``host`` reads
-    it, then the port's characters, then its value, 0 to 65535, leading zeros read as the number.
+    it, a name under ``refuse_idn``, then under ``refuse_no_port`` the port's absence, then the
+    port's characters, then its value, 0 to 65535, leading zeros read as the number.
     """
     size = len(s)
     if s.startswith("["):
@@ -131,10 +134,12 @@ def scan_host_port(s: str) -> HostAndPort | Fail:
             if second >= 0:
                 return Fail("UNBRACKETED_IPV6", second)
         host_to = colon if colon >= 0 else size
-    host = scan_host(s, 0, host_to)
+    host = scan_host(s, 0, host_to, refuse_idn=refuse_idn)
     if isinstance(host, Fail):
         reason = "HOST_TOO_LONG" if host.reason == "NAME_TOO_LONG" else "HOST"
         return Fail(reason, host.index, host.reason)
+    if refuse_no_port and (colon < 0 or colon + 1 == size):
+        return Fail("MISSING_PORT", size)
     port = None
     if colon >= 0 and colon + 1 < size:
         first = colon + 1

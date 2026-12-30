@@ -265,8 +265,8 @@ def _constraint(call: Callable[[], object]) -> InternetConstraintError:
     return raised.value
 
 
-# Each of the 15 constraints, the text that makes it, and its message whole. The sentences state
-# what is true of the text: an option that refuses a fragment is broken by a text that has one.
+# Each of the 11 constraints, the text that makes it, and its message whole. The sentences state
+# what is true of the text: an option that bounds a port is broken by a port past it.
 CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
     "ZERO_HOST_BITS": (
         lambda: Ipv4NetworkFormat().read("10.0.0.1/8"),
@@ -288,10 +288,6 @@ CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
         lambda: Ipv4AddressFormat(excluding=["10.0.0.0/8"]).read("10.0.0.1"),
         "the value is inside a network of excluding",
     ),
-    "ALLOW_IDN": (
-        lambda: HostNameFormat(allow_idn=False).read("xn--bcher-kva.de"),
-        "the name holds an A-label or a U-label, which allow_idn refuses",
-    ),
     "MIN_LENGTH": (
         lambda: IriFormat(grammar="uri", min_length=5).read("a:b"),
         "the text is shorter than min_length, 5 code points",
@@ -300,25 +296,13 @@ CONSTRAINTS: dict[str, tuple[Callable[[], object], str]] = {
         lambda: IriFormat(grammar="uri", max_length=2).read("a:b"),
         "the text is longer than max_length, 2 code points",
     ),
-    "ALLOW_RELATIVE": (
-        lambda: IriFormat(grammar="uri", allow_relative=False).read("/a"),
-        "the reference has no scheme, which allow_relative refuses",
-    ),
     "SCHEMES": (
         lambda: IriFormat(grammar="uri", schemes=["x"]).read("a:b"),
         "the scheme is none of the schemes",
     ),
-    "ALLOW_FRAGMENT": (
-        lambda: IriFormat(allow_fragment=False).read("a#b"),
-        "the reference has a fragment, which allow_fragment refuses",
-    ),
     "MAX_LEVEL": (
         lambda: UriTemplateFormat(max_level=1).read("{+a}"),
         "the template is of a level above max_level",
-    ),
-    "ALLOW_NO_PORT": (
-        lambda: HostPortFormat(allow_no_port=False).read("a"),
-        "the text has no port, which allow_no_port refuses",
     ),
     "MIN_PORT": (
         lambda: HostPortFormat(min_port=10).read("a:5"),
@@ -352,8 +336,84 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
         assert error.args == (message, name)
 
 
+# The reasons of the four options that narrow a read, which no case of no option gives: each read
+# as a range past 0, so that the index is counted from the whole text's start, and each write of
+# a value, which names no index.
+OPTION_REASONS: list[tuple[Callable[..., object], str, str, int | None, str]] = [
+    (
+        HostNameFormat(refuse_idn=True).read,
+        "a.XN--bcher-kva",
+        "INTERNATIONALIZED_LABEL",
+        2,
+        "the label at index {} is internationalized, which the format refuses",
+    ),
+    (
+        HostPortFormat(refuse_idn=True).read,
+        "\u00fc:1",
+        "HOST",
+        0,
+        "the host is refused, as index {} shows",
+    ),
+    (
+        HostPortFormat(refuse_no_port=True).read,
+        "a.b:",
+        "MISSING_PORT",
+        4,
+        "the text ends at index {} with no port, which the format refuses",
+    ),
+    (
+        IriFormat(refuse_relative=True).read,
+        "//a",
+        "MISSING_SCHEME",
+        0,
+        "the reference has no scheme, which the format refuses",
+    ),
+    (
+        IriFormat(grammar="uri", refuse_fragment=True).read,
+        "a:b#c",
+        "FRAGMENT",
+        3,
+        "the number sign at index {} begins a fragment, which the format refuses",
+    ),
+]
+
+
+@pytest.mark.parametrize(("read", "text", "reason", "at", "message"), OPTION_REASONS)
+def test_each_option_that_narrows_a_read_has_its_message_whole(
+    read: Callable[..., object], text: str, reason: str, at: int, message: str
+) -> None:
+    start = len(_BEFORE)
+    error = _refusal(read, _BEFORE + text + _AFTER, start, start + len(text))
+    index = at + start if reason != "MISSING_SCHEME" else start
+    expected = message.format(index) if "{}" in message else message
+    assert (error.reason, error.index) == (reason, index)  # type: ignore[attr-defined]
+    assert str(error) == expected
+    assert error.args == (expected, reason, index)
+
+
+def test_a_write_of_a_value_names_no_index_and_its_message_no_place() -> None:
+    name = HostNameFormat.STANDARD.read("a.b\u00fccher")
+    with pytest.raises(library.HostSyntaxError) as label:
+        HostNameFormat(refuse_idn=True).write(name)
+    message = "a label of the name is internationalized, which the format refuses"
+    assert label.value.args == (message, "INTERNATIONALIZED_LABEL", None)
+    assert str(label.value) == message
+    both = HostPortFormat(refuse_idn=True, refuse_no_port=True)
+    with pytest.raises(library.HostPortSyntaxError) as host:
+        both.write(HostPort(name))
+    assert host.value.args == ("the host is refused", "HOST", None)
+    with pytest.raises(library.HostPortSyntaxError) as port:
+        both.write(HostPort(IPv6Address("::1")))
+    message = "the host and port has no port, which the format refuses"
+    assert port.value.args == (message, "MISSING_PORT", None)
+    # The text as given is the caller's, whose place is named.
+    with pytest.raises(library.HostPortSyntaxError) as given:
+        both.write_str("[::1]")
+    assert given.value.args[1:] == ("MISSING_PORT", 5)
+
+
 def test_every_constraint_is_covered() -> None:
-    assert len(CONSTRAINTS) == 15
+    assert len(CONSTRAINTS) == 11
     assert set(CONSTRAINTS) == set(get_args(Constraint))
 
 
@@ -425,9 +485,9 @@ OPTION_MESSAGES: dict[str, tuple[Callable[[], object], type[Exception], str]] = 
         "min_length must be an int, not str",
     ),
     "a flag that is no bool": (
-        lambda: IriFormat(allow_relative=1),  # type: ignore[arg-type]
+        lambda: IriFormat(refuse_relative=1),  # type: ignore[arg-type]
         TypeError,
-        "allow_relative must be a bool, not int",
+        "refuse_relative must be a bool, not int",
     ),
     "a scheme that is no str": (
         lambda: IriFormat(schemes=[1]),  # type: ignore[list-item]

@@ -97,7 +97,7 @@ the exception that a refused read raises; it is handed the very text the read wa
 the format, and why:
 
 ```python
-from ltr8.internet import InternetSyntaxError, Ipv4AddressFormat, IriFormat
+from ltr8.internet import HostNameFormat, InternetSyntaxError, Ipv4AddressFormat, IriFormat
 
 URI = IriFormat(grammar="uri")
 try:
@@ -105,6 +105,12 @@ try:
 except InternetSyntaxError as error:
     assert (error.reason, error.index) == ("CHARACTER", 20)
     assert str(error) == "the character at index 20 cannot stand in its component"
+
+# An option that narrows the grammar refuses as syntax, at the place it refuses.
+try:
+    HostNameFormat(refuse_idn=True).read("www.bücher.example")
+except InternetSyntaxError as error:
+    assert (error.reason, error.index) == ("INTERNATIONALIZED_LABEL", 4)
 
 
 class Refusal:
@@ -131,7 +137,7 @@ refusal's arguments are positional only, and each option is by keyword.
 
 | What | Names |
 |---|---|
-| The formats | `Ipv4AddressFormat`, `Ipv6AddressFormat` (`within`, `excluding`); `Ipv4NetworkFormat`, `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`); `EuiFormat` (`width`, `'eui48'` or `'eui64'`); `HostNameFormat` (`allow_idn`); `HostFormat`; `HostPortFormat` (`allow_idn`, `allow_no_port`, `min_port`, `max_port`); `MailboxFormat` (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`); `IriFormat` (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `allow_relative`, `allow_fragment`); `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each also takes `read_refusal` and `write_refusal`, and has `STANDARD` |
+| The formats | `Ipv4AddressFormat`, `Ipv6AddressFormat` (`within`, `excluding`); `Ipv4NetworkFormat`, `Ipv6NetworkFormat` (`min_prefix`, `max_prefix`, `within`, `excluding`); `EuiFormat` (`width`, `'eui48'` or `'eui64'`); `HostNameFormat` (`refuse_idn`); `HostFormat`; `HostPortFormat` (`refuse_idn`, `refuse_no_port`, `min_port`, `max_port`); `MailboxFormat` (`allow_dot_atom_domain`, `allow_internationalized`, `min_length`, `max_length`); `IriFormat` (`grammar`, `'iri'` or `'uri'`, `min_length`, `max_length`, `schemes`, `refuse_relative`, `refuse_fragment`); `UriTemplateFormat` (`min_length`, `max_length`, `max_level`). Each also takes `read_refusal` and `write_refusal`, and has `STANDARD` |
 | A read | `fmt.read(text, /, pos=0, endpos=sys.maxsize)`, of the format's type, of a `str` or of octets, the type `Octets`, which `parse_ipv4_network` and `parse_ipv6_network` take too; `read_str`, the text as given, judged; `read_value(text, value, /, pos, endpos)`, a value of the caller's from the parts; `try_read`, `try_read_str`, `try_read_value`, with `None` in place of a refusal; `is_valid`. An EUI's `read` answers `bytes`, and `read_int` and `try_read_int` its `int` |
 | A write | `fmt.write(value, /)`, a `str`; `write_str(text, /)`, the caller's text as given; `write_value(...)` of the parts that `read_value` is handed, for an address, a network and an EUI; an EUI's `write_int`; each with `is_writable`, `is_writable_str`, `is_writable_value`, `is_writable_int` |
 | A refusal of the caller's own | each format's `ReadRefusal` and `WriteRefusal`, the methods each needs; the library's, `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` |
@@ -157,15 +163,17 @@ text, and the format, then why:
 
 | Method | Handed after `(text, pos, endpos, fmt)` | Of |
 |---|---|---|
-| `syntax` | `reason, index` | every format |
-| `constraint` | `constraint` | an address's and a network's `WITHIN` and `EXCLUDING`, a host name's and a host and port's `ALLOW_IDN`, a host and port's `ALLOW_NO_PORT` |
-| `constraint` | `constraint, scheme_end`, the index past the scheme, or `None` where there is none | a reference's `ALLOW_RELATIVE`, `SCHEMES` and `ALLOW_FRAGMENT` |
+| `syntax` | `reason, index` | every format, and the four options that narrow a read: a host name's and a host and port's `refuse_idn`, a host and port's `refuse_no_port`, a reference's `refuse_relative` and `refuse_fragment` |
+| `constraint` | `constraint` | an address's and a network's `WITHIN` and `EXCLUDING` |
+| `constraint` | `constraint, scheme_end`, the index past the scheme, or `None` where there is none | a reference's `SCHEMES` |
 | `bound` | `constraint, figure, bound` | a network's `MIN_PREFIX` and `MAX_PREFIX` of its prefix length, a host and port's `MIN_PORT` and `MAX_PORT` of its port, a template's `MAX_LEVEL` of its level |
 | `host_bits` | `prefix_length` | a network's `ZERO_HOST_BITS` |
 | `length` | `constraint, count, bound`, the count of code points | a mailbox's, a reference's and a template's `MIN_LENGTH` and `MAX_LENGTH` |
 
 A `WriteRefusal` has the same methods, each handed the text written, then the format and why, and
-`length(fmt, constraint, count, bound)` is handed no text. Its `unwritable(fmt, reason)`, of an
+`length(fmt, constraint, count, bound)` is handed no text. A host name's and a host and port's
+`write` of a value hand `syntax` the text written and no index, `None`: the text is the library's
+writing of the value, and no text of the caller's. Its `unwritable(fmt, reason)`, of an
 `InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
 (`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
 network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` is no
@@ -203,6 +211,8 @@ removed, and each type is read and written by its format. Each removed name has 
 | `parser.violation(value)` | `fmt.is_writable(value)`, and `fmt.write(value)`, which raises the refusal |
 | `str(value)` of a `HostName`, `HostPort`, `Mailbox`, `Iri`, `UriTemplate` | unchanged, and held to no format; `fmt.write(value)` is held to the format's options |
 | `repr(value)`, `HostName.parse('a.b')` | `HostNameFormat.STANDARD.read('a.b')`, and the same of a `Mailbox`, a `UriTemplate` and a `HostPort`'s host |
+| `HostNameParser(allow_idn=False)`, `HostPortParser(allow_idn=False, allow_no_port=False)`, `IriParser(allow_relative=False, allow_fragment=False)`, and the same of `UriParser` | `HostNameFormat(refuse_idn=True)`, `HostPortFormat(refuse_idn=True, refuse_no_port=True)`, `IriFormat(refuse_relative=True, refuse_fragment=True)`; an option left unset, `None` or `False` admits what the standard admits, as the old ones did unset or `True` |
+| the constraints `ALLOW_IDN`, `ALLOW_NO_PORT`, `ALLOW_RELATIVE` and `ALLOW_FRAGMENT`, of a `HostNameConstraintError`, a `HostPortConstraintError` and an `IriConstraintError` | the syntax reasons `INTERNATIONALIZED_LABEL` of a `HostSyntaxError`, `HOST` of a `HostPortSyntaxError`, with the name's `INTERNATIONALIZED_LABEL` as its `__cause__`, `MISSING_PORT` of one, and `MISSING_SCHEME` and `FRAGMENT` of an `IriSyntaxError`, each at an index; `HostNameConstraintError` is gone, and a `HostParserError` is a `HostSyntaxError` alone |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
 | `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
 | `network_text` of a network whose prefix length is outside 0 to the family's width, which only a value set past its constructor holds: written, as `10.0.0.0/33` | a `ValueError` |
@@ -219,9 +229,15 @@ a format refuses them; and `address_text`.
   read beyond `endpos`.
 - **A refusal is a `ValueError`** with a `reason` and an `index`, and nothing of the text: not the
   text, not a character of it. `index` is an `int`, and is `None` for the four reasons that name no
-  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`. A format's
-  option refuses with an `...ConstraintError` that names the `constraint`. `try_read` answers
-  `None` for either, and `is_valid` answers whether; neither raises, nor calls a refusal.
+  place: `NAME_TOO_LONG`, `HOST_TOO_LONG`, `LOCAL_PART_TOO_LONG` and `DOMAIN_TOO_LONG`, and for a
+  host name's and a host and port's `write` of a value, whose text is no text of the caller's. A
+  format's option refuses with an `...ConstraintError` that names the `constraint`, but for the
+  four that narrow the grammar, `refuse_idn`, `refuse_no_port`, `refuse_relative` and
+  `refuse_fragment`, which refuse with a `...SyntaxError` of a reason, at an index, in its place in
+  the read. `try_read` answers `None` for either, and `is_valid` answers whether; neither raises,
+  nor calls a refusal.
+- **A boolean option is off when unset**, and off is the standard's reading: an `allow_` option
+  admits what the standard refuses, and a `refuse_` option refuses what it admits. `None` is unset.
 - **A format is made of its options, by keyword, and does not change.** Two formats of the same
   resolved options are equal, hash alike, and pickle: `IriFormat(max_length=8192)` is
   `IriFormat()`. Options that admit nothing raise a `ValueError` (a `TypeError` for the wrong type,
@@ -383,9 +399,9 @@ first. A read of a range copies the range alone:
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 9,102
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 9,493
 cases of 41 files, written to version 3 of the case format. The port lacks no capability, and runs
-every case: the 1,541 of octets, the 121 of a lone surrogate, which a `str` holds, the 25 that name
+every case: the 1,543 of octets, the 123 of a lone surrogate, which a `str` holds, the 25 that name
 a network of the other family in an option, which the format refuses, the 20 of a prefix of a list
 or a map, the 15 of an option below 0, which Python's `int` holds, and the 1,232 that write a
 value, 358 of them under options and 238 refused. Every refusal for a length is held to its count

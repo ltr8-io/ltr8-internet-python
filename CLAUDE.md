@@ -176,8 +176,8 @@ a package that names a direct reference.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 9,102 at the pin, of version 3 of the case
-  format, every one run and none skipped: the 1,541 of `octets`, the 121 of `lone_surrogates`, the
+- **Every case of the suite is asked, and passes**: 9,493 at the pin, of version 3 of the case
+  format, every one run and none skipped: the 1,543 of `octets`, the 123 of `lone_surrogates`, the
   25 of `other_family_network`, the 20 of `PREFIX_OF_COMPOSITE`, the 358 of `write_options`, the
   238 of `write_reasons` and the 167 of `count`. The suite's reader is `tests/hub/`, the same bytes
   in every Python port, and `tests/hub_adapter.py` is this port's adapter of it, the one file that
@@ -213,7 +213,7 @@ broken.
     bits, which an `IPv4Network` or `IPv6Network` cannot hold, and which `write_value` writes from
     its parts;
   - `mailbox: write`, `uri-reference: write`, `iri-reference: write` and `uri-template: write`, 199,
-    305, 345 and 313 values declined: a text that no reading of the format admits, under the widest
+    349, 389 and 313 values declined: a text that no reading of the format admits, under the widest
     options, of which no `Mailbox`, `Iri` or `UriTemplate` can be made, since each is made by a
     read alone. The value of each is its text, and `write_str` writes every such text;
   - the statement that 15.1 is the newest version of Unicode the hub's README states its answers
@@ -254,11 +254,21 @@ broken.
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
   `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
-  passed, always an `int` but for the four reasons that name no place
-  (`test_hub_suite.py::test_the_suite_passes`; `test_messages.py`).
+  passed, always an `int` but for the four reasons that name no place, and `None` of a host
+  name's and a host and port's `write` of a value, whose text is the library's
+  (`test_hub_suite.py::test_the_suite_passes`; `test_messages.py`,
+  `::test_a_write_of_a_value_names_no_index_and_its_message_no_place`).
+- **The four options that narrow a read are syntax**: `refuse_idn`, `refuse_no_port`,
+  `refuse_relative` and `refuse_fragment`, false where unset, each refused for a reason at an index
+  in its place in the read, and none a constraint (the suite's `choice-host-name`,
+  `host-port-options`, `reference-options` and `writing-options`;
+  `test_messages.py::test_each_option_that_narrows_a_read_has_its_message_whole`). Under
+  `refuse_idn` a host and port's `HOST` has the name's `INTERNATIONALIZED_LABEL` as its cause,
+  which the library's refusal makes by reading the host again under the format's `refuse_idn`
+  (`test_library.py::test_under_refuse_idn_the_cause_of_host_is_the_names_refusal_under_it`).
 - **A message is exactly one stated** for every reason and constraint, and quotes nothing
   (`test_messages.py::test_every_message_is_compared_whole`,
-  `::test_every_constraint_message_is_compared_whole` for each of the 15 constraints, and
+  `::test_every_constraint_message_is_compared_whole` for each of the 11 constraints, and
   `::test_an_expansion_refusal_says_what_the_variable_holds_and_where`). A refusal holds nothing of
   the text: no message, attribute, `__context__` or `repr`
   (`test_library.py::test_a_refusal_holds_nothing_of_the_text_and_nothing_chains`).

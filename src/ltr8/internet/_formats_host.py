@@ -12,7 +12,6 @@ from ._address import address_text, is_plain_address, scope_of
 from ._errors import (
     Constraint,
     Fail,
-    HostNameConstraintError,
     HostPortConstraintError,
     HostPortReason,
     HostPortSyntaxError,
@@ -23,7 +22,6 @@ from ._errors import (
 from ._format import (
     END,
     BoundFault,
-    ConstraintFault,
     Format,
     Found,
     LibraryReadRefusal,
@@ -43,10 +41,6 @@ from ._scan_name import Name, scan_host, scan_host_name
 from ._text import part, span
 
 
-def _idn(name: Name) -> bool:
-    return name.ascii != name.unicode
-
-
 @final
 class HostNameFormat(Format):
     """
@@ -63,13 +57,14 @@ class HostNameFormat(Format):
     and two formats are equal where their options and their refusals are.
 
     Args:
-        allow_idn: Whether a name that holds an A-label or a U-label is admitted, as it is where
-            the option is None or not given. ``False`` refuses one, after the name is read.
+        refuse_idn: Whether a name with a label that begins ``xn--``, in any case, or holds a
+            character beyond ASCII is refused, for ``'INTERNATIONALIZED_LABEL'`` at the label's
+            start. It is not where the option is None, ``False`` or not given.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
         write_refusal: What a refused write raises: ``DEFAULT_WRITE_REFUSAL`` where it is None.
 
     Raises:
-        TypeError: if ``allow_idn`` is neither a ``bool`` nor None, or a refusal lacks a method
+        TypeError: if ``refuse_idn`` is neither a ``bool`` nor None, or a refusal lacks a method
             it must have.
     """
 
@@ -91,19 +86,7 @@ class HostNameFormat(Format):
             index: int | None,
             /,
         ) -> Exception:
-            """The range is no host name."""
-            ...
-
-        def constraint(
-            self,
-            text: str | Octets,
-            pos: int,
-            endpos: int,
-            fmt: "HostNameFormat",
-            constraint: Constraint,
-            /,
-        ) -> Exception:
-            """The name is one that ``'ALLOW_IDN'`` refuses."""
+            """The range is no host name, or is one that ``refuse_idn`` refuses."""
             ...
 
     class WriteRefusal(Protocol):
@@ -115,20 +98,17 @@ class HostNameFormat(Format):
         def syntax(
             self, text: str, fmt: "HostNameFormat", reason: HostReason, index: int | None, /
         ) -> Exception:
-            """The text to write as given is no host name."""
-            ...
-
-        def constraint(
-            self, text: str, fmt: "HostNameFormat", constraint: Constraint, /
-        ) -> Exception:
-            """The name is one that ``'ALLOW_IDN'`` refuses."""
+            """
+            The text to write as given is no host name, or the name is one that ``refuse_idn``
+            refuses. A write of a name is handed its U-labels and no index: they are the
+            library's writing of the value, and no text of the caller's.
+            """
             ...
 
     STANDARD: ClassVar["HostNameFormat"]
     """The format of no option, and the library's refusals."""
     DEFAULT_READ_REFUSAL: ClassVar[ReadRefusal]
-    """The library's refusal of a read: a ``HostSyntaxError`` or a ``HostNameConstraintError``,
-    holding nothing of the text."""
+    """The library's refusal of a read: a ``HostSyntaxError``, holding nothing of the text."""
     DEFAULT_WRITE_REFUSAL: ClassVar[WriteRefusal]
     """The library's refusal of a write: what its read's raises for the same text."""
 
@@ -142,30 +122,23 @@ class HostNameFormat(Format):
     def __init__(
         self,
         *,
-        allow_idn: bool | None = None,
+        refuse_idn: bool | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        idn = flag("allow_idn", allow_idn, True)
+        idn = flag("refuse_idn", refuse_idn)
         reading, writing = refusals(
-            HostNameFormat,
-            read_refusal,
-            write_refusal,
-            ("syntax", "constraint"),
-            ("syntax", "constraint"),
+            HostNameFormat, read_refusal, write_refusal, ("syntax",), ("syntax",)
         )
         set_fields(self, _idn=idn, _read_refusal=reading, _write_refusal=writing)
 
     @property
-    def allow_idn(self) -> bool:
-        """Whether a name with an A-label or a U-label is admitted."""
+    def refuse_idn(self) -> bool:
+        """Whether a name with an A-label or a U-label is refused."""
         return self._idn
 
     def _scan(self, piece: str) -> Found:
-        found = scan_host_name(piece, 0, len(piece))
-        if isinstance(found, Name) and not self._idn and _idn(found):
-            return ConstraintFault("ALLOW_IDN")
-        return found
+        return scan_host_name(piece, 0, len(piece), refuse_idn=self._idn)
 
     # The reads.
 
@@ -175,7 +148,7 @@ class HostNameFormat(Format):
 
         Raises:
             Exception: what the format's ``read_refusal`` answers, by default a
-                ``HostSyntaxError`` or a ``HostNameConstraintError``.
+                ``HostSyntaxError``.
             TypeError: if the text is no ``str`` or a position no ``int``.
         """
         return HostName._make(self._read(text, pos, endpos))
@@ -233,10 +206,11 @@ class HostNameFormat(Format):
 
         Raises:
             Exception: what the format's ``write_refusal`` answers, by default a
-                ``HostNameConstraintError``, where ``allow_idn`` refuses the name.
+                ``HostSyntaxError`` of ``'INTERNATIONALIZED_LABEL'`` and no index, where
+                ``refuse_idn`` refuses the name, whatever spelling it was read from.
             TypeError: if ``name`` is no ``HostName``.
         """
-        return self._written(self._text_of(name))
+        return self._written(self._text_of(name), placed=False)
 
     def is_writable(self, name: HostName, /) -> bool:
         """Whether ``write`` writes the name. A wrong type raises."""
@@ -262,7 +236,7 @@ class HostNameFormat(Format):
         return (self._idn, self._read_refusal, self._write_refusal)
 
     def _given(self) -> dict[str, Any]:
-        given: dict[str, Any] = {} if self._idn else {"allow_idn": False}
+        given: dict[str, Any] = {"refuse_idn": True} if self._idn else {}
         return given | self._refusals_given()
 
 
@@ -497,16 +471,21 @@ class HostPortFormat(Format):
     zeros read as the number. An empty port is no port. It is written as the host's text, an IPv6
     address in brackets, then ``:`` and the port in decimal where there is one.
 
-    The options are judged in this order after the grammar: ``allow_idn`` and ``allow_no_port``,
-    at ``constraint``, and ``min_port`` and ``max_port``, at ``bound``. ``read`` answers a
-    ``HostPort``, ``read_value`` what one of three value functions makes of the parts, and
-    ``read_str`` the text as given.
+    ``refuse_idn`` and ``refuse_no_port`` narrow the grammar, and are refused at ``syntax``, each
+    in its place: the host is read as a name under ``refuse_idn``, whose
+    ``'INTERNATIONALIZED_LABEL'`` is ``'HOST'`` at the label's start, and then, under
+    ``refuse_no_port``, a text with no ``:`` after the host, or nothing after it, is
+    ``'MISSING_PORT'`` at the text's length, before the port's characters. Then ``min_port`` and
+    ``max_port`` are judged, at ``bound``; a port bound admits a text with no port. ``read``
+    answers a ``HostPort``, ``read_value`` what one of three value functions makes of the parts,
+    and ``read_str`` the text as given.
 
     Args:
-        allow_idn: Whether a host name with an A-label or a U-label is admitted, as it is where
-            the option is None or not given.
-        allow_no_port: Whether a text with no port is admitted, as it is where the option is None
+        refuse_idn: Whether a host name with a label that begins ``xn--``, in any case, or holds
+            a character beyond ASCII is refused. It is not where the option is None, ``False``
             or not given.
+        refuse_no_port: Whether a text with no port is refused. It is not where the option is
+            None, ``False`` or not given.
         min_port: The least port admitted, 0 to 65535, or None.
         max_port: The greatest port admitted, 0 to 65535, or None.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
@@ -535,19 +514,8 @@ class HostPortFormat(Format):
             index: int | None,
             /,
         ) -> Exception:
-            """The range is no host and port."""
-            ...
-
-        def constraint(
-            self,
-            text: str | Octets,
-            pos: int,
-            endpos: int,
-            fmt: "HostPortFormat",
-            constraint: Constraint,
-            /,
-        ) -> Exception:
-            """The host and port is one that ``'ALLOW_IDN'`` or ``'ALLOW_NO_PORT'`` refuses."""
+            """The range is no host and port, or one that ``refuse_idn`` or ``refuse_no_port``
+            refuses."""
             ...
 
         def bound(
@@ -573,13 +541,12 @@ class HostPortFormat(Format):
         def syntax(
             self, text: str, fmt: "HostPortFormat", reason: HostPortReason, index: int | None, /
         ) -> Exception:
-            """The text to write as given is no host and port."""
-            ...
-
-        def constraint(
-            self, text: str, fmt: "HostPortFormat", constraint: Constraint, /
-        ) -> Exception:
-            """The host and port is one that an option refuses."""
+            """
+            The text to write as given is no host and port, or the host and port is one that
+            ``refuse_idn`` or ``refuse_no_port`` refuses. A write of a ``HostPort`` is handed its
+            text and no index: it is the library's writing of the value, and no text of the
+            caller's.
+            """
             ...
 
         def bound(
@@ -610,15 +577,15 @@ class HostPortFormat(Format):
     def __init__(
         self,
         *,
-        allow_idn: bool | None = None,
-        allow_no_port: bool | None = None,
+        refuse_idn: bool | None = None,
+        refuse_no_port: bool | None = None,
         min_port: int | None = None,
         max_port: int | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        idn = flag("allow_idn", allow_idn, True)
-        no_port = flag("allow_no_port", allow_no_port, True)
+        idn = flag("refuse_idn", refuse_idn)
+        no_port = flag("refuse_no_port", refuse_no_port)
         least = check_port("min_port", min_port)
         largest = check_port("max_port", max_port)
         if least is not None and largest is not None and least > largest:
@@ -627,8 +594,8 @@ class HostPortFormat(Format):
             HostPortFormat,
             read_refusal,
             write_refusal,
-            ("syntax", "constraint", "bound"),
-            ("syntax", "constraint", "bound"),
+            ("syntax", "bound"),
+            ("syntax", "bound"),
         )
         set_fields(
             self,
@@ -641,13 +608,13 @@ class HostPortFormat(Format):
         )
 
     @property
-    def allow_idn(self) -> bool:
-        """Whether a host name with an A-label or a U-label is admitted."""
+    def refuse_idn(self) -> bool:
+        """Whether a host name with an A-label or a U-label is refused."""
         return self._idn
 
     @property
-    def allow_no_port(self) -> bool:
-        """Whether a text with no port is admitted."""
+    def refuse_no_port(self) -> bool:
+        """Whether a text with no port is refused."""
         return self._no_port
 
     @property
@@ -661,14 +628,12 @@ class HostPortFormat(Format):
         return self._largest
 
     def _scan(self, piece: str) -> Found:
-        found = scan_host_port(piece)
+        found = scan_host_port(piece, refuse_idn=self._idn, refuse_no_port=self._no_port)
         if isinstance(found, Fail):
             return found
-        host, port = found.host, found.port
-        if not self._idn and isinstance(host, Name) and _idn(host):
-            return ConstraintFault("ALLOW_IDN")
+        port = found.port
         if port is None:
-            return found if self._no_port else ConstraintFault("ALLOW_NO_PORT")
+            return found
         if self._least is not None and port < self._least:
             return BoundFault("MIN_PORT", port, self._least)
         if self._largest is not None and port > self._largest:
@@ -757,10 +722,12 @@ class HostPortFormat(Format):
 
         Raises:
             Exception: what the format's ``write_refusal`` answers where an option refuses the
-                value: its ``constraint`` or its ``bound``, handed the text.
+                value: its ``syntax``, of ``'HOST'`` under ``refuse_idn`` and then
+                ``'MISSING_PORT'`` under ``refuse_no_port``, each handed the text and no index,
+                and then its ``bound``, handed the text.
             TypeError: if ``host_port`` is no ``HostPort``.
         """
-        return self._written(self._text_of(host_port))
+        return self._written(self._text_of(host_port), placed=False)
 
     def is_writable(self, host_port: HostPort, /) -> bool:
         """Whether ``write`` writes the host and port. A wrong type raises."""
@@ -793,10 +760,10 @@ class HostPortFormat(Format):
 
     def _given(self) -> dict[str, Any]:
         given: dict[str, Any] = {}
-        if not self._idn:
-            given["allow_idn"] = False
-        if not self._no_port:
-            given["allow_no_port"] = False
+        if self._idn:
+            given["refuse_idn"] = True
+        if self._no_port:
+            given["refuse_no_port"] = True
         if self._least is not None:
             given["min_port"] = self._least
         if self._largest is not None:
@@ -822,13 +789,16 @@ class _HostPortReadRefusal(LibraryReadRefusal):
                 piece: str | None = part(plain, start, end)
             else:
                 piece = range_text(text, pos, endpos)
-            found = None if piece is None else scan_host_port(piece)
+            # Read as the format read it, under its refuse_idn, whose refusal of the host is the
+            # cause. Handed an object that is no HostPortFormat, the cause is read under no option.
+            idn = type(fmt) is HostPortFormat and fmt._idn
+            found = None if piece is None else scan_host_port(piece, refuse_idn=idn)
             if isinstance(found, Fail):
                 cause = found.cause
         return host_port_error(reason, index, cause)
 
 
-library(HostNameFormat, HostSyntaxError, HostNameConstraintError)
+library(HostNameFormat, HostSyntaxError, None)
 library(HostFormat, HostSyntaxError, None)
 library(
     HostPortFormat,

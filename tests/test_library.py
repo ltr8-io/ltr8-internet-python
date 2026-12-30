@@ -58,6 +58,7 @@ from ltr8.internet import (
     try_parse_ipv6_network,
 )
 from ltr8.internet._octets import SUBPART, decoded, octet_index
+from tests import LONE
 
 IPV4 = Ipv4AddressFormat.STANDARD
 IPV6 = Ipv6AddressFormat.STANDARD
@@ -81,7 +82,7 @@ PUBLIC = [(name, getattr(library, name)) for name in library.__all__]
 
 def test_the_surface_is_what_all_names() -> None:
     assert library.__all__ == sorted(library.__all__)
-    assert len(set(library.__all__)) == len(library.__all__) == 76
+    assert len(set(library.__all__)) == len(library.__all__) == 75
     for name, thing in PUBLIC:
         if name not in TYPES:
             assert thing.__module__ == "ltr8.internet", name
@@ -185,10 +186,10 @@ MEMBERS: dict[str, tuple[str, ...]] = {
     "Ipv4NetworkFormat": (*_FORMAT, *_VALUES, *_NETWORKS, "max_prefix", "min_prefix"),
     "Ipv6NetworkFormat": (*_FORMAT, *_VALUES, *_NETWORKS, "max_prefix", "min_prefix"),
     "HostName": ("ascii", "unicode"),
-    "HostNameFormat": (*_FORMAT, "allow_idn"),
+    "HostNameFormat": (*_FORMAT, "refuse_idn"),
     "HostFormat": _FORMAT,
     "HostPort": ("host", "port"),
-    "HostPortFormat": (*_FORMAT, "allow_idn", "allow_no_port", "max_port", "min_port"),
+    "HostPortFormat": (*_FORMAT, "max_port", "min_port", "refuse_idn", "refuse_no_port"),
     "Iri": (
         "fragment",
         "host",
@@ -203,9 +204,9 @@ MEMBERS: dict[str, tuple[str, ...]] = {
     "IriFormat": (
         *_FORMAT,
         *_LENGTHS,
-        "allow_fragment",
-        "allow_relative",
         "grammar",
+        "refuse_fragment",
+        "refuse_relative",
         "schemes",
     ),
     "Mailbox": ("domain", "local_part"),
@@ -420,7 +421,14 @@ PRETENDED: list[tuple[type, list[Callable[[Any], object]]]] = [
             lambda given: Ipv4NetworkFormat(min_prefix=given),
         ],
     ),
-    (bool, [lambda given: HostNameFormat(allow_idn=given)]),
+    (
+        bool,
+        [
+            lambda given: HostNameFormat(refuse_idn=given),
+            lambda given: HostPortFormat(refuse_no_port=given),
+            lambda given: IriFormat(refuse_fragment=given),
+        ],
+    ),
     (
         ipaddress.IPv4Address,
         [IPV4.write, IPV4.is_writable, HOST.write, library.address_text, HostPort],
@@ -528,7 +536,9 @@ def test_values_and_formats_pickle_and_compare_by_what_they_hold() -> None:
         IriFormat(grammar="uri", schemes=["b", "A"], max_length=9000),
         UriTemplateFormat(max_level=2),
         MailboxFormat(allow_dot_atom_domain=True, min_length=3),
-        HostPortFormat(allow_idn=False, min_port=1, max_port=2),
+        HostPortFormat(refuse_idn=True, refuse_no_port=True, min_port=1, max_port=2),
+        HostNameFormat(refuse_idn=True),
+        IriFormat(refuse_relative=True, refuse_fragment=True),
         Ipv4NetworkFormat(within=["10.0.0.0/8"], excluding=["10.1.0.0/16"]),
         Ipv6AddressFormat(within=["2001:db8::/32"]),
         EUI64,
@@ -567,19 +577,23 @@ def test_values_and_formats_pickle_and_compare_by_what_they_hold() -> None:
 
 def test_resolved_options_make_one_format() -> None:
     assert IriFormat(max_length=8192) == IriFormat()
-    assert IriFormat(min_length=0, allow_relative=True, grammar="iri") == IriFormat()
+    assert IriFormat(min_length=0, refuse_relative=False, grammar="iri") == IriFormat()
     assert IriFormat(schemes=["b", "A", "a"]) == IriFormat(schemes=("a", "B"))
     assert URI != IRI
     assert IriFormat(max_length=9000) != IriFormat()
     assert IriFormat(schemes=["a"]) != IriFormat(schemes=["b"])
-    assert IriFormat(allow_fragment=False) != IriFormat()
+    assert IriFormat(refuse_fragment=True) != IriFormat()
+    assert IriFormat(refuse_relative=True) != IriFormat(refuse_fragment=True)
     assert HostPortFormat(min_port=1) != HostPortFormat(min_port=2)
     assert MailboxFormat(allow_internationalized=True) != MailboxFormat()
     assert Ipv4AddressFormat(within=["10.0.0.0/8"]) != Ipv4AddressFormat()
     assert hash(IriFormat(schemes=["b", "a"])) == hash(IriFormat(schemes=["a", "b"]))
     assert UriTemplateFormat(max_level=4, max_length=8192) == UriTemplateFormat()
-    assert HostPortFormat(allow_idn=True, allow_no_port=True) == HostPortFormat()
-    assert HostNameFormat(allow_idn=True) == HostNameFormat()
+    assert HostPortFormat(refuse_idn=False, refuse_no_port=False) == HostPortFormat()
+    assert HostPortFormat(refuse_idn=True) != HostPortFormat(refuse_no_port=True)
+    assert HostNameFormat(refuse_idn=False) == HostNameFormat()
+    assert repr(HostPortFormat(refuse_no_port=True)) == "HostPortFormat(refuse_no_port=True)"
+    assert repr(IriFormat(refuse_fragment=True)) == "IriFormat(refuse_fragment=True)"
     assert MailboxFormat(allow_dot_atom_domain=False) == MailboxFormat()
     assert MailboxFormat(allow_dot_atom_domain=True, max_length=1024) == MailboxFormat(
         allow_dot_atom_domain=True
@@ -615,8 +629,15 @@ _LOOSE: Any = library
         (lambda: _LOOSE.IriFormat(schemes="http"), TypeError),
         (lambda: _LOOSE.IriFormat(schemes=[b"http"]), TypeError),
         (lambda: _LOOSE.IriFormat(schemes=[1]), TypeError),
-        (lambda: _LOOSE.IriFormat(allow_relative=1), TypeError),
-        (lambda: _LOOSE.IriFormat(allow_relative="no"), TypeError),
+        (lambda: _LOOSE.IriFormat(refuse_relative=1), TypeError),
+        (lambda: _LOOSE.IriFormat(refuse_relative="no"), TypeError),
+        (lambda: _LOOSE.IriFormat(refuse_fragment=0), TypeError),
+        # The options of 1.0 are gone, with no alias.
+        (lambda: _LOOSE.IriFormat(allow_relative=False), TypeError),
+        (lambda: _LOOSE.IriFormat(allow_fragment=False), TypeError),
+        (lambda: _LOOSE.HostNameFormat(allow_idn=False), TypeError),
+        (lambda: _LOOSE.HostPortFormat(allow_idn=False), TypeError),
+        (lambda: _LOOSE.HostPortFormat(allow_no_port=False), TypeError),
         (lambda: _LOOSE.IriFormat(grammar="URI"), ValueError),
         (lambda: _LOOSE.IriFormat(grammar=None), TypeError),
         (lambda: _LOOSE.IriFormat(max_length=65537), ValueError),
@@ -624,7 +645,7 @@ _LOOSE: Any = library
         (lambda: _LOOSE.IriFormat(schemes=[]), ValueError),
         (lambda: _LOOSE.IriFormat(read_refusal=object()), TypeError),
         (lambda: _LOOSE.IriFormat(write_refusal=object()), TypeError),
-        (lambda: _LOOSE.IriFormat(allow_relative=True, extra=True), TypeError),
+        (lambda: _LOOSE.IriFormat(refuse_relative=True, extra=True), TypeError),
         (lambda: _LOOSE.IriFormat(True), TypeError),
         (lambda: _LOOSE.UriTemplateFormat(max_level=0), ValueError),
         (lambda: _LOOSE.UriTemplateFormat(max_level=True), TypeError),
@@ -633,7 +654,9 @@ _LOOSE: Any = library
         (lambda: _LOOSE.HostPortFormat(min_port=65536), ValueError),
         (lambda: _LOOSE.HostPortFormat(min_port=5, max_port=4), ValueError),
         (lambda: _LOOSE.HostPortFormat(min_port=2.0), TypeError),
-        (lambda: _LOOSE.HostNameFormat(allow_idn=0), TypeError),
+        (lambda: _LOOSE.HostNameFormat(refuse_idn=0), TypeError),
+        (lambda: _LOOSE.HostPortFormat(refuse_idn=1), TypeError),
+        (lambda: _LOOSE.HostPortFormat(refuse_no_port="yes"), TypeError),
         (lambda: _LOOSE.Ipv4AddressFormat(within="10.0.0.0/8"), TypeError),
         (lambda: _LOOSE.Ipv4AddressFormat(within=[b"10.0.0.0/8"]), TypeError),
         (lambda: _LOOSE.Ipv4AddressFormat(within=[]), ValueError),
@@ -697,13 +720,13 @@ def test_a_refusal_whose_method_is_no_callable_makes_no_format() -> None:
 @pytest.mark.parametrize(
     ("kind", "name", "unset"),
     [
-        (HostNameFormat, "allow_idn", True),
-        (HostPortFormat, "allow_idn", True),
-        (HostPortFormat, "allow_no_port", True),
+        (HostNameFormat, "refuse_idn", False),
+        (HostPortFormat, "refuse_idn", False),
+        (HostPortFormat, "refuse_no_port", False),
         (MailboxFormat, "allow_dot_atom_domain", False),
         (MailboxFormat, "allow_internationalized", False),
-        (IriFormat, "allow_relative", True),
-        (IriFormat, "allow_fragment", True),
+        (IriFormat, "refuse_relative", False),
+        (IriFormat, "refuse_fragment", False),
     ],
 )
 def test_a_boolean_option_of_none_is_unset_as_in_1_0(kind: Any, name: str, unset: bool) -> None:
@@ -956,10 +979,11 @@ HOSTILE_TEXTS: list[tuple[Any, tuple[str, ...]]] = [
     (Ipv6NetworkFormat(max_prefix=8), ("::/0", "::/9")),
     (Ipv4AddressFormat(within=["10.0.0.0/8"]), ("10.1.1.1", "11.1.1.1")),
     (NAME, ("B\u00fccher.example", "a..b")),
-    (HostNameFormat(allow_idn=False), ("a.example", "xn--bcher-kva.example")),
+    (HostNameFormat(refuse_idn=True), ("a.example", "xn--bcher-kva.example")),
     (HOST, ("[::1]", "[::1")),
     (HOST_PORT, ("a:80", "a:99999")),
     (HostPortFormat(min_port=100), ("a:100", "a:99")),
+    (HostPortFormat(refuse_idn=True, refuse_no_port=True), ("a:1", "a:")),
     (MAILBOX, ("a@b.example", "a@")),
     (MailboxFormat(allow_dot_atom_domain=True, max_length=6), ("a@b.c", "a@b.cde")),
     (URI, ("http://h/p", "http://h/\u00e9")),
@@ -1870,7 +1894,11 @@ def test_a_refusal_holds_nothing_of_the_text_and_nothing_chains() -> None:
         (MailboxFormat(allow_internationalized=True).read, f"{marker * 40}@example.com"),
         (MailboxFormat(allow_dot_atom_domain=True, max_length=5).read, f"{marker}@b"),
         (MailboxFormat(allow_dot_atom_domain=True, min_length=50).read, f"{marker}@b"),
-        (HostNameFormat(allow_idn=False).read, f"{marker}.example"),
+        (HostNameFormat(refuse_idn=True).read, f"{marker}.example"),
+        (HostPortFormat(refuse_idn=True).read, f"{marker}.example:80"),
+        (HostPortFormat(refuse_no_port=True).read, f"{marker}.example"),
+        (IriFormat(refuse_relative=True).read, f"//{marker}"),
+        (IriFormat(refuse_fragment=True).read, f"a:#{marker}"),
         (HostPortFormat(max_port=1).read, f"{marker}.example:80"),
         (Ipv4NetworkFormat(max_prefix=1).read, "10.0.0.0/8"),
         (library.decode_punycode, marker * 100),
@@ -1941,16 +1969,70 @@ def test_a_host_and_port_that_is_refused_for_its_host_has_the_hosts_refusal_as_i
         assert octets.value.__cause__.index == 4  # type: ignore[union-attr]
 
 
+def test_under_refuse_idn_the_cause_of_host_is_the_names_refusal_under_it() -> None:
+    # The host is read as a name under refuse_idn, and the library's refusal reads it so again to
+    # make the cause: under no option the host is a name, and holds no cause.
+    fmt = HostPortFormat(refuse_idn=True)
+    for text, at in (
+        ("b\u00fccher.example:80", 0),
+        ("a.XN--BCHER-KVA.example", 2),
+        ("[::1]x.\u00e9:1", None),
+    ):
+        with pytest.raises(library.HostPortSyntaxError) as raised:
+            fmt.read(text)
+        if at is None:
+            assert raised.value.reason == "AFTER_IP_LITERAL"
+            assert raised.value.__cause__ is None
+            continue
+        assert (raised.value.reason, raised.value.index) == ("HOST", at)
+        cause = raised.value.__cause__
+        assert type(cause) is library.HostSyntaxError
+        assert (cause.reason, cause.index) == ("INTERNATIONALIZED_LABEL", at)
+        assert (
+            str(cause) == f"the label at index {at} is internationalized, which the format refuses"
+        )
+        assert cause.__context__ is None
+        assert raised.value.__context__ is None
+    # In a range, and of octets, the cause's index is into what was given.
+    with pytest.raises(library.HostPortSyntaxError) as ranged:
+        fmt.read("\u00e9a.\u00fc:1", 1)
+    assert (ranged.value.index, ranged.value.__cause__.index) == (3, 3)  # type: ignore[union-attr]
+    with pytest.raises(library.HostPortSyntaxError) as octets:
+        fmt.read("\u00e9a.\u00fc:1".encode(), 2)
+    assert (octets.value.index, octets.value.__cause__.index) == (4, 4)  # type: ignore[union-attr]
+    # The write of the text as given has the same cause; a write of a value names no index.
+    with pytest.raises(library.HostPortSyntaxError) as given:
+        fmt.write_str("a.xn--bcher-kva:1")
+    assert (given.value.index, given.value.__cause__.index) == (2, 2)  # type: ignore[union-attr]
+    assert given.value.__cause__.reason == "INTERNATIONALIZED_LABEL"  # type: ignore[union-attr]
+    with pytest.raises(library.HostPortSyntaxError) as value:
+        fmt.write(HOST_PORT.read("a.xn--bcher-kva:1"))
+    assert (value.value.reason, value.value.index) == ("HOST", None)
+    assert str(value.value) == "the host is refused"
+    unplaced = value.value.__cause__
+    assert type(unplaced) is library.HostSyntaxError
+    assert (unplaced.reason, unplaced.index) == ("INTERNATIONALIZED_LABEL", None)
+    assert str(unplaced) == "a label of the name is internationalized, which the format refuses"
+    # The same text under no option is read, and under refuse_no_port alone its host stands.
+    assert HOST_PORT.is_valid("b\u00fccher.example:80")
+    with pytest.raises(library.HostPortSyntaxError) as no_port:
+        HostPortFormat(refuse_no_port=True).read("b\u00fccher.example")
+    assert (no_port.value.reason, no_port.value.index) == ("MISSING_PORT", 14)
+    assert no_port.value.__cause__ is None
+
+
 def test_the_errors_are_the_documented_classes() -> None:
     assert issubclass(library.InternetSyntaxError, InternetError)
     assert issubclass(InternetConstraintError, InternetError)
     assert issubclass(InternetError, ValueError)
     assert issubclass(UriTemplateExpansionError, InternetError)
-    with pytest.raises(library.HostNameConstraintError) as raised:
-        HostNameFormat(allow_idn=False).read("b\u00fccher.example")
-    assert raised.value.constraint == "ALLOW_IDN"
-    assert str(raised.value) == "the name holds an A-label or a U-label, which allow_idn refuses"
-    assert raised.value.args == (str(raised.value), "ALLOW_IDN")
+    # A host name has no constraint: refuse_idn narrows the grammar, and refuses as syntax.
+    assert not hasattr(library, "HostNameConstraintError")
+    with pytest.raises(library.HostParserError) as raised:
+        HostNameFormat(refuse_idn=True).read("b\u00fccher.example")
+    assert type(raised.value) is library.HostSyntaxError
+    assert (raised.value.reason, raised.value.index) == ("INTERNATIONALIZED_LABEL", 0)
+    assert raised.value.args == (str(raised.value), "INTERNATIONALIZED_LABEL", 0)
     with pytest.raises(library.IriConstraintError) as length:
         IriFormat(grammar="uri", max_length=3).read("http://\u00e9")
     assert length.value.constraint == "MAX_LENGTH"
@@ -2088,7 +2170,7 @@ def test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound() ->
     assert (given.value.count, given.value.bound) == (2, 9)
     # Every other constraint carries no count.
     with pytest.raises(library.IriConstraintError) as other:
-        IriFormat(allow_fragment=False).read("a#b")
+        IriFormat(schemes=["b"]).read("a:b")
     assert (other.value.count, other.value.bound) == (None, None)
     with pytest.raises(library.UriTemplateConstraintError) as level:
         UriTemplateFormat(max_level=1).read("{+a}")
@@ -2193,9 +2275,9 @@ def test_a_text_too_long_for_a_bound_is_refused_before_one_character_of_it_is_ju
 
     real = _scan_reference.scan_reference
 
-    def counting(s: str, *, iri: bool) -> Any:
+    def counting(s: str, *, iri: bool, **options: bool) -> Any:
         judged.append(len(s))
-        return real(s, iri=iri)
+        return real(s, iri=iri, **options)
 
     monkeypatch.setattr(_scan_reference, "scan_reference", counting)
     monkeypatch.setattr(
@@ -2774,3 +2856,161 @@ def test_the_decoder_of_octets_reads_each_maximal_subpart_as_the_unicode_standar
                 view = memoryview(octets)
                 assert decoded(view, 0, 5) == text
                 assert [octet_index(view, 0, 5, i) for i in range(len(starts))] == starts
+
+
+# The four options that narrow a read, at their edges: each text with the option and without it,
+# the reason and the index of each, or None where the text is read. A label of 58 ``a`` and one
+# beyond ASCII is short enough to be judged, and one of 60 beyond ASCII is too long by its size.
+_E = "\u00e9"
+_U = "\u00fc"
+_NARROWED: list[tuple[Any, str, tuple[str, int] | None, tuple[str, int] | None]] = [
+    (HostNameFormat(refuse_idn=True), f"a.b{_U}cher", ("INTERNATIONALIZED_LABEL", 2), None),
+    (
+        HostNameFormat(refuse_idn=True),
+        "XN--BCHER-KVA.example",
+        ("INTERNATIONALIZED_LABEL", 0),
+        None,
+    ),
+    (HostNameFormat(refuse_idn=True), "a.xN--bcher-kva", ("INTERNATIONALIZED_LABEL", 2), None),
+    (
+        HostNameFormat(refuse_idn=True),
+        "xn--zz.example",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("NOT_AN_A_LABEL", 0),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        "B\u00dcCHER.example",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("CHARACTER_NOT_PERMITTED", 1),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        "a" * 58 + _E + ".a",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("LABEL_TOO_LONG", 0),
+    ),
+    (HostNameFormat(refuse_idn=True), _E * 60 + ".a", ("LABEL_TOO_LONG", 0), ("LABEL_TOO_LONG", 0)),
+    (
+        HostNameFormat(refuse_idn=True),
+        "xn--" + "a" * 60 + ".b",
+        ("LABEL_TOO_LONG", 0),
+        ("LABEL_TOO_LONG", 0),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        "ab--c.example",
+        ("RESERVED_HYPHENS", 2),
+        ("RESERVED_HYPHENS", 2),
+    ),
+    (HostNameFormat(refuse_idn=True), "axn--b.example", None, None),
+    (
+        HostNameFormat(refuse_idn=True),
+        f"b{_U}cher.example.",
+        ("TRAILING_DOT", 14),
+        ("TRAILING_DOT", 14),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        f"b{_U}cher%41",
+        ("PERCENT_ENCODED", 6),
+        ("PERCENT_ENCODED", 6),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        f"a_b.b{_U}cher",
+        ("LABEL_CHARACTER", 1),
+        ("LABEL_CHARACTER", 1),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        f"b{_U}cher..a",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("EMPTY_LABEL", 7),
+    ),
+    (HostNameFormat(refuse_idn=True), "a_b..c", ("LABEL_CHARACTER", 1), ("LABEL_CHARACTER", 1)),
+    (
+        HostNameFormat(refuse_idn=True),
+        f"b{_U}cher.123",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("LAST_LABEL_DIGIT", 7),
+    ),
+    (
+        HostNameFormat(refuse_idn=True),
+        "a" + LONE + ".b",
+        ("INTERNATIONALIZED_LABEL", 0),
+        ("CHARACTER_NOT_PERMITTED", 1),
+    ),
+    (HostPortFormat(refuse_idn=True), f"a.b{_U}cher:80", ("HOST", 2), None),
+    (HostPortFormat(refuse_idn=True), f"b{_U}cher.example:x", ("HOST", 0), ("PORT", 15)),
+    (
+        HostPortFormat(refuse_idn=True),
+        f"b{_U}cher:a:b",
+        ("UNBRACKETED_IPV6", 8),
+        ("UNBRACKETED_IPV6", 8),
+    ),
+    (HostPortFormat(refuse_idn=True), "[::1]:80", None, None),
+    (HostPortFormat(refuse_no_port=True), f"b{_U}cher.example:", ("MISSING_PORT", 15), None),
+    (HostPortFormat(refuse_no_port=True), "192.0.2.1", ("MISSING_PORT", 9), None),
+    (HostPortFormat(refuse_no_port=True), "[::1]:", ("MISSING_PORT", 6), None),
+    (HostPortFormat(refuse_no_port=True), "example.com:x", ("PORT", 12), ("PORT", 12)),
+    (HostPortFormat(refuse_no_port=True), "a_b", ("HOST", 1), ("HOST", 1)),
+    (HostPortFormat(refuse_no_port=True, max_port=10), "a", ("MISSING_PORT", 1), None),
+    (
+        IriFormat(refuse_relative=True),
+        "ht tp://x",
+        ("MISSING_SCHEME", 0),
+        ("COLON_IN_FIRST_SEGMENT", 5),
+    ),
+    (IriFormat(refuse_relative=True), "", ("MISSING_SCHEME", 0), None),
+    (IriFormat(refuse_relative=True), "a<b", ("MISSING_SCHEME", 0), ("CHARACTER", 1)),
+    (IriFormat(refuse_relative=True), "s:a#b#c", ("CHARACTER", 5), ("CHARACTER", 5)),
+    (IriFormat(refuse_relative=True, refuse_fragment=True), "#f", ("MISSING_SCHEME", 0), None),
+    (IriFormat(refuse_fragment=True), "#", ("FRAGMENT", 0), None),
+    (IriFormat(refuse_fragment=True), "s:a#b#c", ("FRAGMENT", 3), ("CHARACTER", 5)),
+    (IriFormat(refuse_fragment=True), "s:a<#f", ("CHARACTER", 3), ("CHARACTER", 3)),
+    (IriFormat(refuse_fragment=True), "s:?q#f", ("FRAGMENT", 4), None),
+    (IriFormat(refuse_fragment=True), "s:#" + _E, ("FRAGMENT", 2), None),
+    (IriFormat(refuse_fragment=True, schemes=["x"]), "#f", ("FRAGMENT", 0), None),
+    (
+        IriFormat(grammar="uri", refuse_fragment=True),
+        "s:#" + _E,
+        ("NON_ASCII", 3),
+        ("NON_ASCII", 3),
+    ),
+    (IriFormat(grammar="uri", refuse_relative=True), "a" + _E, ("NON_ASCII", 1), ("NON_ASCII", 1)),
+]
+
+
+@pytest.mark.parametrize(("fmt", "text", "narrowed", "plain"), _NARROWED)
+def test_the_options_that_narrow_a_read_refuse_at_their_edges(
+    fmt: Any, text: str, narrowed: tuple[str, int] | None, plain: tuple[str, int] | None
+) -> None:
+    wide = type(fmt)(grammar=fmt.grammar) if type(fmt) is IriFormat else type(fmt)()
+    for made, answer in ((fmt, narrowed), (wide, plain)):
+        if answer is None:
+            assert made.is_valid(text), (made, text)
+            assert made.write_str(text) == text
+            continue
+        with pytest.raises(InternetSyntaxError) as raised:
+            made.read(text)
+        assert (raised.value.reason, raised.value.index) == answer, (made, text)
+        with pytest.raises(InternetSyntaxError) as written:
+            made.write_str(text)
+        assert (written.value.reason, written.value.index) == answer
+    # Octets are judged alike, the index counting octets, a maximal subpart beyond ASCII too.
+    if narrowed is not None and LONE not in text:
+        with pytest.raises(InternetSyntaxError) as octets:
+            fmt.read(text.encode())
+        assert octets.value.reason == narrowed[0]
+        assert octets.value.index == len(text[: narrowed[1]].encode())
+
+
+def test_an_ill_formed_octet_is_beyond_ascii_under_refuse_idn() -> None:
+    for given, at in ((b"a\xff.b", 0), (b"a.b\xed\xa0\x80", 2), (b"a.\xc0", 2)):
+        with pytest.raises(library.HostSyntaxError) as raised:
+            HostNameFormat(refuse_idn=True).read(given)
+        assert (raised.value.reason, raised.value.index) == ("INTERNATIONALIZED_LABEL", at)
+        with pytest.raises(library.HostPortSyntaxError) as port:
+            HostPortFormat(refuse_idn=True).read(given + b":1")
+        assert (port.value.reason, port.value.index) == ("HOST", at)

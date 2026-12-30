@@ -26,6 +26,7 @@ HostReason: TypeAlias = Literal[
     "PERCENT_ENCODED",
     "TRAILING_DOT",
     "EMPTY_LABEL",
+    "INTERNATIONALIZED_LABEL",
     "NOT_AN_A_LABEL",
     "LABEL_CHARACTER",
     "LABEL_HYPHEN",
@@ -58,6 +59,8 @@ IriReason: TypeAlias = Literal[
     "IP_FUTURE",
     "PORT",
     "COLON_IN_FIRST_SEGMENT",
+    "MISSING_SCHEME",
+    "FRAGMENT",
 ]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
 MailboxReason: TypeAlias = Literal[
@@ -90,6 +93,7 @@ HostPortReason: TypeAlias = Literal[
     "UNBRACKETED_IPV6",
     "HOST",
     "HOST_TOO_LONG",
+    "MISSING_PORT",
     "PORT",
     "PORT_RANGE",
 ]
@@ -104,14 +108,10 @@ Constraint: TypeAlias = Literal[
     "MAX_PREFIX",
     "WITHIN",
     "EXCLUDING",
-    "ALLOW_IDN",
     "MIN_LENGTH",
     "MAX_LENGTH",
-    "ALLOW_RELATIVE",
     "SCHEMES",
-    "ALLOW_FRAGMENT",
     "MAX_LEVEL",
-    "ALLOW_NO_PORT",
     "MIN_PORT",
     "MAX_PORT",
 ]
@@ -154,9 +154,8 @@ class NetworkParserError(InternetError):
 
 class HostParserError(InternetError):
     """
-    Raised by every read of a host name or a host that refuses: a ``HostSyntaxError`` or a
-    ``HostNameConstraintError``, and no other. A later version may add a kind, so a caller keeps a
-    default arm.
+    Raised by every read of a host name or a host that refuses: a ``HostSyntaxError``, and no
+    other. A later version may add a kind, so a caller keeps a default arm.
     """
 
 
@@ -290,10 +289,6 @@ class NetworkConstraintError(InternetConstraintError, NetworkParserError):
     """Raised when a network format reads a network that its rule or its options refuse."""
 
 
-class HostNameConstraintError(InternetConstraintError, HostParserError):
-    """Raised when a host name format reads a name that its ``allow_idn`` refuses."""
-
-
 class IriConstraintError(_LengthBoundedConstraintError, IriParserError):
     """Raised when a reference format refuses a text for its length or a reference for an option."""
 
@@ -347,8 +342,9 @@ class EuiSyntaxError(InternetSyntaxError[EuiReason]):
 
 class HostSyntaxError(InternetSyntaxError[HostReason], HostParserError):
     """
-    Raised when a text is no host name or no host. ``index`` is ``None`` for ``'NAME_TOO_LONG'``
-    alone.
+    Raised when a text is no host name or no host. ``index`` is ``None`` for ``'NAME_TOO_LONG'``,
+    and for ``'INTERNATIONALIZED_LABEL'`` of a host name's ``write`` and of the ``__cause__`` of a
+    host and port's ``write``, each of a value and of no text the caller gave.
     """
 
 
@@ -415,9 +411,11 @@ class UriTemplateSyntaxError(InternetSyntaxError[UriTemplateReason], UriTemplate
 
 class HostPortSyntaxError(InternetSyntaxError[HostPortReason], HostPortParserError):
     """
-    Raised when a text is no host and port. ``index`` is ``None`` for ``'HOST_TOO_LONG'`` alone.
+    Raised when a text is no host and port. ``index`` is ``None`` for ``'HOST_TOO_LONG'``, and for
+    ``'HOST'`` and ``'MISSING_PORT'`` of a host and port's ``write``, which is of a value and of no
+    text the caller gave.
     Where the host is what was refused, ``__cause__`` is the ``HostSyntaxError`` of the host, which
-    holds nothing of the text either.
+    holds nothing of the text either, and whose ``index`` is ``None`` where this one's is.
     """
 
 
@@ -506,6 +504,8 @@ _HOST: Mapping[str, str] = _table(
         "PERCENT_ENCODED": "the percent sign at index {0} begins an encoding, which no name holds",
         "TRAILING_DOT": "the dot at index {0} ends the name",
         "EMPTY_LABEL": "the label at index {0} is empty",
+        "INTERNATIONALIZED_LABEL": "the label at index {0} is internationalized, which the "
+        "format refuses",
         "NOT_AN_A_LABEL": "the label at index {0} begins xn-- and is no A-label",
         "LABEL_CHARACTER": "the character at index {0} is no letter, digit or hyphen",
         "LABEL_HYPHEN": "the hyphen at index {0} begins or ends a label",
@@ -549,6 +549,8 @@ _IRI: Mapping[str, str] = _table(
         "PORT": "the character at index {0} is no digit of the port",
         "COLON_IN_FIRST_SEGMENT": "the colon at index {0} is in the first segment of a "
         "relative path",
+        "MISSING_SCHEME": "the reference has no scheme, which the format refuses",
+        "FRAGMENT": "the number sign at index {0} begins a fragment, which the format refuses",
     }
 )
 _MAILBOX: Mapping[str, str] = _table(
@@ -590,6 +592,7 @@ _HOST_PORT: Mapping[str, str] = _table(
         "UNBRACKETED_IPV6": "the colon at index {0} is the second, and the address has no brackets",
         "HOST": "the host is refused, as index {0} shows",
         "HOST_TOO_LONG": "the host is longer than 253 octets as A-labels",
+        "MISSING_PORT": "the text ends at index {0} with no port, which the format refuses",
         "PORT": "the character at index {0} is no digit of the port",
         "PORT_RANGE": "the port that begins at index {0} is above 65535",
     }
@@ -602,14 +605,10 @@ _CONSTRAINTS: Mapping[str, str] = _table(
         "MAX_PREFIX": "the prefix length is above max_prefix",
         "WITHIN": "the value is inside none of the networks of within",
         "EXCLUDING": "the value is inside a network of excluding",
-        "ALLOW_IDN": "the name holds an A-label or a U-label, which allow_idn refuses",
         "MIN_LENGTH": "the text is shorter than min_length, {0} code points",
         "MAX_LENGTH": "the text is longer than max_length, {0} code points",
-        "ALLOW_RELATIVE": "the reference has no scheme, which allow_relative refuses",
         "SCHEMES": "the scheme is none of the schemes",
-        "ALLOW_FRAGMENT": "the reference has a fragment, which allow_fragment refuses",
         "MAX_LEVEL": "the template is of a level above max_level",
-        "ALLOW_NO_PORT": "the text has no port, which allow_no_port refuses",
         "MIN_PORT": "the port is below min_port",
         "MAX_PORT": "the port is above max_port",
     }
@@ -630,8 +629,32 @@ _MESSAGES: Mapping[type, Mapping[str, str]] = MappingProxyType(
 )
 
 
+# The messages of the reasons that a write of a value gives with no index: the text it judges is
+# the library's own writing of the value, and no text of the caller's, so no place in it is named.
+_UNPLACED: Mapping[type, Mapping[str, str]] = MappingProxyType(
+    {
+        HostSyntaxError: _table(
+            {
+                "INTERNATIONALIZED_LABEL": "a label of the name is internationalized, which the "
+                "format refuses"
+            }
+        ),
+        HostPortSyntaxError: _table(
+            {
+                "HOST": "the host is refused",
+                "MISSING_PORT": "the host and port has no port, which the format refuses",
+            }
+        ),
+    }
+)
+
+
 def message_of(kind: type, reason: str, index: int | None) -> str:
     """The message of a refusal: its reason's sentence, with the index and nothing of the text."""
+    if index is None:
+        unplaced = _UNPLACED.get(kind, {}).get(reason)
+        if unplaced is not None:
+            return unplaced
     return _MESSAGES[kind][reason].format(index)
 
 

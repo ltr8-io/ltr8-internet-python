@@ -171,8 +171,8 @@ class MailboxFormat(Format):
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
-        dot = flag("allow_dot_atom_domain", allow_dot_atom_domain, False)
-        international = flag("allow_internationalized", allow_internationalized, False)
+        dot = flag("allow_dot_atom_domain", allow_dot_atom_domain)
+        international = flag("allow_internationalized", allow_internationalized)
         given = (whole("min_length", min_length), whole("max_length", max_length))
         if not dot and given != (None, None):
             raise ValueError("min_length and max_length are options of allow_dot_atom_domain")
@@ -360,11 +360,14 @@ class IriFormat(Format):
     ``grammar`` is ``'iri'``, RFC 3987's, or ``'uri'``, RFC 3986's, US-ASCII throughout.
     ``min_length`` and ``max_length`` count the code points of the text, are judged before any
     character is read, and make a refusal that holds no index; ``max_length`` is 8,192 where it
-    is not set, and 65,536 at the most. Then the options are judged in this order:
-    ``allow_relative``, which refuses a reference with no scheme where it is ``False``;
-    ``schemes``, which admits a reference whose scheme is one of them, compared with ASCII's
-    letters folded and nothing else, so that U+017F is no ``s``; and ``allow_fragment``, which
-    refuses a reference with a fragment where it is ``False``.
+    is not set, and 65,536 at the most. ``refuse_relative`` and ``refuse_fragment`` narrow the
+    grammar, and are refused at ``syntax``, each in its place in the read: ``refuse_relative``
+    refuses a reference with no scheme, for ``'MISSING_SCHEME'`` at 0, once the delimiters are
+    found and before every component, and under the ``'uri'`` grammar after ``'NON_ASCII'``;
+    ``refuse_fragment`` refuses a reference with a fragment, an empty one among them, for
+    ``'FRAGMENT'`` at its ``#``, after the query and before the fragment's characters. Then
+    ``schemes`` is judged, which admits a reference whose scheme is one of them, compared with
+    ASCII's letters folded and nothing else, so that U+017F is no ``s``.
 
     A read takes a ``str`` and ``pos`` and ``endpos``, as ``re.Pattern.match`` takes them.
     ``read`` answers an ``Iri``, ``read_value`` what the caller's value function makes of its
@@ -377,10 +380,10 @@ class IriFormat(Format):
         min_length: The fewest code points of the text, or None.
         max_length: The most code points of the text, or None.
         schemes: The schemes admitted, a list of ``str`` but not one ``str``, or None.
-        allow_relative: Whether a reference with no scheme is admitted, as it is where the option
-            is None or not given.
-        allow_fragment: Whether a reference with a fragment is admitted, as it is where the
-            option is None or not given.
+        refuse_relative: Whether a reference with no scheme is refused. It is not where the
+            option is None, ``False`` or not given.
+        refuse_fragment: Whether a reference with a fragment is refused. It is not where the
+            option is None, ``False`` or not given.
         read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is None.
         write_refusal: What a refused write raises: ``DEFAULT_WRITE_REFUSAL`` where it is None.
 
@@ -408,7 +411,8 @@ class IriFormat(Format):
             index: int,
             /,
         ) -> Exception:
-            """The range is no reference of the format's grammar."""
+            """The range is no reference of the format's grammar, or one that ``refuse_relative``
+            or ``refuse_fragment`` refuses."""
             ...
 
         def length(
@@ -436,9 +440,8 @@ class IriFormat(Format):
             scheme_end: int | None,
             /,
         ) -> Exception:
-            """The reference is one that ``'ALLOW_RELATIVE'``, ``'SCHEMES'`` or
-            ``'ALLOW_FRAGMENT'`` refuses; its scheme ends at ``scheme_end``, an index into the
-            text, or None where it has none."""
+            """The reference is one that ``'SCHEMES'`` refuses; its scheme ends at
+            ``scheme_end``, an index into the text, or None where it has none."""
             ...
 
     class WriteRefusal(Protocol):
@@ -451,7 +454,8 @@ class IriFormat(Format):
         def syntax(
             self, text: str, fmt: "IriFormat", reason: IriReason, index: int, /
         ) -> Exception:
-            """The text to write is no reference of the format's grammar."""
+            """The text to write is no reference of the format's grammar, or one that
+            ``refuse_relative`` or ``refuse_fragment`` refuses."""
             ...
 
         def length(
@@ -468,7 +472,7 @@ class IriFormat(Format):
             scheme_end: int | None,
             /,
         ) -> Exception:
-            """The reference is one that an option refuses."""
+            """The reference is one that ``'SCHEMES'`` refuses."""
             ...
 
     STANDARD: ClassVar["IriFormat"]
@@ -507,8 +511,8 @@ class IriFormat(Format):
         min_length: int | None = None,
         max_length: int | None = None,
         schemes: Iterable[str] | None = None,
-        allow_relative: bool | None = None,
-        allow_fragment: bool | None = None,
+        refuse_relative: bool | None = None,
+        refuse_fragment: bool | None = None,
         read_refusal: ReadRefusal | None = None,
         write_refusal: WriteRefusal | None = None,
     ) -> None:
@@ -521,8 +525,8 @@ class IriFormat(Format):
             raise ValueError("grammar is neither 'iri' nor 'uri'")
         least, most = lengths(min_length, max_length, REFERENCE_DEFAULT, REFERENCE_UPPER, floor=0)
         held = schemes_option(schemes)
-        relative = flag("allow_relative", allow_relative, True)
-        fragment = flag("allow_fragment", allow_fragment, True)
+        relative = flag("refuse_relative", refuse_relative)
+        fragment = flag("refuse_fragment", refuse_fragment)
         reading, writing = refusals(
             IriFormat,
             read_refusal,
@@ -563,32 +567,30 @@ class IriFormat(Format):
         return self._schemes
 
     @property
-    def allow_relative(self) -> bool:
-        """Whether a reference with no scheme is admitted."""
+    def refuse_relative(self) -> bool:
+        """Whether a reference with no scheme is refused."""
         return self._relative
 
     @property
-    def allow_fragment(self) -> bool:
-        """Whether a reference with a fragment is admitted."""
+    def refuse_fragment(self) -> bool:
+        """Whether a reference with a fragment is refused."""
         return self._fragment
 
     def _lengths(self) -> tuple[int, int] | None:
         return self._least, self._most
 
     def _scan(self, piece: str) -> Found:
-        parts = scan_reference(piece, iri=self._grammar == "iri")
+        parts = scan_reference(
+            piece,
+            iri=self._grammar == "iri",
+            refuse_relative=self._relative,
+            refuse_fragment=self._fragment,
+        )
         if isinstance(parts, Fail):
             return parts
         scheme = parts.scheme
-        broken: Constraint | None = None
-        if not self._relative and scheme is None:
-            broken = "ALLOW_RELATIVE"
-        elif self._schemes is not None and (scheme is None or fold(scheme) not in self._schemes):
-            broken = "SCHEMES"
-        elif not self._fragment and parts.fragment is not None:
-            broken = "ALLOW_FRAGMENT"
-        if broken is not None:
-            return ConstraintFault(broken, (None if scheme is None else len(scheme),))
+        if self._schemes is not None and (scheme is None or fold(scheme) not in self._schemes):
+            return ConstraintFault("SCHEMES", (None if scheme is None else len(scheme),))
         return piece, parts
 
     # The reads.
@@ -714,10 +716,10 @@ class IriFormat(Format):
             given["max_length"] = self._most
         if self._schemes is not None:
             given["schemes"] = self._schemes
-        if not self._relative:
-            given["allow_relative"] = False
-        if not self._fragment:
-            given["allow_fragment"] = False
+        if self._relative:
+            given["refuse_relative"] = True
+        if self._fragment:
+            given["refuse_fragment"] = True
         return given | self._refusals_given()
 
 
