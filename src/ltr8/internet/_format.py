@@ -127,6 +127,9 @@ class Format:
     _library: ClassVar[tuple[Any, Any]]
     # Whether a read takes octets as well as a ``str``.
     _reads_octets: ClassVar[bool] = True
+    # Whether a syntax refusal is handed one more argument, last: the reason of the host's own
+    # refusal, which a scan's fault holds as its cause, or None.
+    _hands_host: ClassVar[bool] = False
 
     def _lengths(self) -> tuple[int, int] | None:
         """The least and the most code points of a text, or None where no length is judged."""
@@ -231,6 +234,10 @@ class Format:
         if not issubclass(type(text), str):
             fault = _in_octets(text, start, end, fault)
         if isinstance(fault, Fail):
+            if self._hands_host:
+                return refusal.syntax(  # type: ignore[no-any-return]
+                    text, start, end, self, fault.reason, fault.index, fault.cause
+                )
             return refusal.syntax(text, start, end, self, fault.reason, fault.index)  # type: ignore[no-any-return]
         if isinstance(fault, LengthFault):
             count = _count(text, start, end)
@@ -257,6 +264,8 @@ class Format:
             return piece
         refusal = self._write_refusal
         if isinstance(found, Fail):
+            if self._hands_host:
+                raise refusal.syntax(text, self, found.reason, found.index, found.cause)
             raise refusal.syntax(text, self, found.reason, found.index)
         if isinstance(found, LengthFault):
             raise refusal.length(self, found.constraint, code_point_length(text), found.bound)
@@ -546,10 +555,11 @@ def library(
     syntax: type[InternetSyntaxError[Any]],
     constraint: type[InternetConstraintError] | None,
     reading: LibraryReadRefusal | None = None,
+    writing: type[LibraryWriteRefusal] = LibraryWriteRefusal,
 ) -> None:
     """Gives a format the library's two refusals, as its defaults and as its two attributes."""
     read = LibraryReadRefusal(kind.__name__, syntax, constraint) if reading is None else reading
-    write = LibraryWriteRefusal(kind.__name__, read)
+    write = writing(kind.__name__, read)
     kind._library = (read, write)
     type.__setattr__(kind, "DEFAULT_READ_REFUSAL", read)
     type.__setattr__(kind, "DEFAULT_WRITE_REFUSAL", write)

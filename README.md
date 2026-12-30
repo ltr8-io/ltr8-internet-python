@@ -97,7 +97,13 @@ the exception that a refused read raises; it is handed the very text the read wa
 the format, and why:
 
 ```python
-from ltr8.internet import HostNameFormat, InternetSyntaxError, Ipv4AddressFormat, IriFormat
+from ltr8.internet import (
+    HostNameFormat,
+    HostPortFormat,
+    InternetSyntaxError,
+    Ipv4AddressFormat,
+    IriFormat,
+)
 
 URI = IriFormat(grammar="uri")
 try:
@@ -126,6 +132,25 @@ try:
     mine.read("192.0.2.1")
 except ValueError as error:
     assert str(error) == "refused by WITHIN"
+
+
+# A host and port's syntax is handed the host's reason, last, under the format's refuse_idn.
+class HostPortRefusal:
+    def syntax(self, text, pos, endpos, fmt, reason, index, host):
+        return ValueError(f"no host and port: {reason} at {index}, for {host}")
+
+    def bound(self, text, pos, endpos, fmt, constraint, port, bound):
+        return ValueError(f"refused by {constraint}")
+
+
+try:
+    HostPortFormat(read_refusal=HostPortRefusal()).read("xn--zz:80")
+except ValueError as error:
+    assert str(error) == "no host and port: HOST at 0, for NOT_AN_A_LABEL"
+try:
+    HostPortFormat(refuse_idn=True, read_refusal=HostPortRefusal()).read("xn--zz:80")
+except ValueError as error:
+    assert str(error) == "no host and port: HOST at 0, for INTERNATIONALIZED_LABEL"
 ```
 
 ## The public surface
@@ -164,11 +189,19 @@ text, and the format, then why:
 | Method | Handed after `(text, pos, endpos, fmt)` | Of |
 |---|---|---|
 | `syntax` | `reason, index` | every format, and the four options that narrow a read: a host name's and a host and port's `refuse_idn`, a host and port's `refuse_no_port`, a reference's `refuse_relative` and `refuse_fragment` |
+| `syntax` | `reason, index, host`, the host's reason for `HOST` and `HOST_TOO_LONG`, read under the format's `refuse_idn`, or `None` | a host and port |
 | `constraint` | `constraint` | an address's and a network's `WITHIN` and `EXCLUDING` |
 | `constraint` | `constraint, scheme_end`, the index past the scheme, or `None` where there is none | a reference's `SCHEMES` |
 | `bound` | `constraint, figure, bound` | a network's `MIN_PREFIX` and `MAX_PREFIX` of its prefix length, a host and port's `MIN_PORT` and `MAX_PORT` of its port, a template's `MAX_LEVEL` of its level |
 | `host_bits` | `prefix_length` | a network's `ZERO_HOST_BITS` |
 | `length` | `constraint, count, bound`, the count of code points | a mailbox's, a reference's and a template's `MIN_LENGTH` and `MAX_LENGTH` |
+
+A host and port's `syntax` is handed the host's reason, last, so that a caller's refusal can say
+why the host was refused without reading the text again: `xn--zz:80` is `HOST` at 0 with
+`NOT_AN_A_LABEL` where `refuse_idn` is unset, and with `INTERNATIONALIZED_LABEL` where it is set.
+`HOST_TOO_LONG` is handed `NAME_TOO_LONG`, and every other reason `None`. The library's own
+refusal makes its `__cause__` of it, and raises a `ValueError` for one that does not fit the
+reason.
 
 A `WriteRefusal` has the same methods, each handed the text written, then the format and why, and
 `length(fmt, constraint, count, bound)` is handed no text. A write of a value refused for a reason a

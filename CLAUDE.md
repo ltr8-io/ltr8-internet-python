@@ -263,9 +263,17 @@ broken.
   in its place in the read, and none a constraint (the suite's `choice-host-name`,
   `host-port-options`, `reference-options` and `writing-options`;
   `test_messages.py::test_each_option_that_narrows_a_read_has_its_message_whole`). Under
-  `refuse_idn` a host and port's `HOST` has the name's `INTERNATIONALIZED_LABEL` as its cause,
-  which the library's refusal makes by reading the host again under the format's `refuse_idn`
+  `refuse_idn` a host and port's `HOST` has the name's `INTERNATIONALIZED_LABEL` as its cause
   (`test_library.py::test_under_refuse_idn_the_cause_of_host_is_the_names_refusal_under_it`).
+- **A host and port's `syntax` is handed the host's reason**, last, of a read and of a write: the
+  scan's reason of the host's own refusal, under the format's `refuse_idn`, for `HOST` and
+  `HOST_TOO_LONG`, and `None` for every other reason. The library's refusal makes the cause of
+  it, reading nothing again, and refuses one that does not fit with a `ValueError`
+  (`test_library.py::test_a_host_and_port_refusal_is_handed_the_hosts_reason`,
+  `::test_a_reason_not_of_the_host_is_handed_no_hosts_reason`,
+  `::test_an_a_label_that_is_none_is_handed_by_the_formats_refuse_idn`,
+  `::test_a_write_of_a_value_is_handed_the_hosts_reason_of_its_text`,
+  `::test_the_librarys_host_and_port_refusal_takes_only_a_hosts_reason_that_fits`).
 - **A message is exactly one stated** for every reason and constraint, and quotes nothing
   (`test_messages.py::test_every_message_is_compared_whole`,
   `::test_every_constraint_message_is_compared_whole` for each of the 11 constraints, and
