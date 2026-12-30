@@ -790,7 +790,7 @@ class _HostPortReadRefusal(LibraryReadRefusal):
             else:
                 piece = range_text(text, pos, endpos)
             # Read as the format read it, under its refuse_idn, whose refusal of the host is the
-            # cause. A format of the caller's own is read under none.
+            # cause. Handed an object that is no HostPortFormat, the cause is read under no option.
             idn = type(fmt) is HostPortFormat and fmt._idn
             found = None if piece is None else scan_host_port(piece, refuse_idn=idn)
             if isinstance(found, Fail):

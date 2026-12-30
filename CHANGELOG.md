@@ -108,7 +108,6 @@ What it must change:
   place: the text written is the library's writing of the value, and no text of the caller's.
   `write_str` of the caller's text is refused at the index its read gives.
 - A format made without the four answers every text and every value as before.
-
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
 - `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option
   broken; `write(value)` raises the refusal that names it. A network format's `write` and

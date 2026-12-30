@@ -343,8 +343,8 @@ class EuiSyntaxError(InternetSyntaxError[EuiReason]):
 class HostSyntaxError(InternetSyntaxError[HostReason], HostParserError):
     """
     Raised when a text is no host name or no host. ``index`` is ``None`` for ``'NAME_TOO_LONG'``,
-    and for ``'INTERNATIONALIZED_LABEL'`` of a host name's ``write``, which is of a value and of
-    no text the caller gave.
+    and for ``'INTERNATIONALIZED_LABEL'`` of a host name's ``write`` and of the ``__cause__`` of a
+    host and port's ``write``, each of a value and of no text the caller gave.
     """
 
 
@@ -415,7 +415,7 @@ class HostPortSyntaxError(InternetSyntaxError[HostPortReason], HostPortParserErr
     ``'HOST'`` and ``'MISSING_PORT'`` of a host and port's ``write``, which is of a value and of no
     text the caller gave.
     Where the host is what was refused, ``__cause__`` is the ``HostSyntaxError`` of the host, which
-    holds nothing of the text either.
+    holds nothing of the text either, and whose ``index`` is ``None`` where this one's is.
     """
 
 
