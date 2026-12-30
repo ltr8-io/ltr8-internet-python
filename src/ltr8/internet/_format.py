@@ -245,19 +245,19 @@ class Format:
 
     # The writes.
 
-    def _written(self, text: str, *, placed: bool = True) -> str:
+    def _written(self, text: str) -> str:
         """
         The text, where the format's read reads it whole, or the exception the write refusal
-        answers: handed the text, or, for a length, no text. A write of a value whose text is the
-        library's own writing of it, not ``placed``, hands a syntax refusal no index: no text of
-        the caller's holds the place.
+        answers: handed the text, or, for a length, no text. A syntax refusal is handed the index
+        the read of the text gives, whether the text is the caller's or the library's writing of
+        a value.
         """
         found, _, _, piece = self._judge(text, 0, END)
         if piece is not None:
             return piece
         refusal = self._write_refusal
         if isinstance(found, Fail):
-            raise refusal.syntax(text, self, found.reason, found.index if placed else None)
+            raise refusal.syntax(text, self, found.reason, found.index)
         if isinstance(found, LengthFault):
             raise refusal.length(self, found.constraint, code_point_length(text), found.bound)
         if isinstance(found, BoundFault):

@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from ipaddress import IPv6Address, ip_network
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -337,8 +337,9 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
 
 
 # The reasons of the four options that narrow a read, which no case of no option gives: each read
-# as a range past 0, so that the index is counted from the whole text's start, and each write of
-# a value, which names no index.
+# as a range past 0, so that the index is counted from the whole text's start. A write of a value
+# is refused as the read of its text, at that read's index, which
+# test_a_write_of_a_value_is_refused_as_the_read_of_its_text holds.
 OPTION_REASONS: list[tuple[Callable[..., object], str, str, int | None, str]] = [
     (
         HostNameFormat(refuse_idn=True).read,
@@ -391,25 +392,127 @@ def test_each_option_that_narrows_a_read_has_its_message_whole(
     assert error.args == (expected, reason, index)
 
 
-def test_a_write_of_a_value_names_no_index_and_its_message_no_place() -> None:
-    name = HostNameFormat.STANDARD.read("a.b\u00fccher")
-    with pytest.raises(library.HostSyntaxError) as label:
-        HostNameFormat(refuse_idn=True).write(name)
-    message = "a label of the name is internationalized, which the format refuses"
-    assert label.value.args == (message, "INTERNATIONALIZED_LABEL", None)
-    assert str(label.value) == message
-    both = HostPortFormat(refuse_idn=True, refuse_no_port=True)
-    with pytest.raises(library.HostPortSyntaxError) as host:
-        both.write(HostPort(name))
-    assert host.value.args == ("the host is refused", "HOST", None)
-    with pytest.raises(library.HostPortSyntaxError) as port:
-        both.write(HostPort(IPv6Address("::1")))
-    message = "the host and port has no port, which the format refuses"
-    assert port.value.args == (message, "MISSING_PORT", None)
-    # The text as given is the caller's, whose place is named.
-    with pytest.raises(library.HostPortSyntaxError) as given:
-        both.write_str("[::1]")
-    assert given.value.args[1:] == ("MISSING_PORT", 5)
+class _Handed:
+    """A write refusal of a caller's own, which records what its ``syntax`` is handed."""
+
+    def __init__(self) -> None:
+        self.handed: tuple[object, ...] = ()
+
+    def syntax(self, text: str, fmt: object, reason: str, index: int | None, /) -> Exception:
+        self.handed = (text, reason, index)
+        return LookupError()
+
+    def bound(self, *handed: object) -> Exception:
+        raise AssertionError("no bound is refused here")
+
+
+def _parts(error: BaseException) -> tuple[object, ...]:
+    cause = error.__cause__
+    inner = None if cause is None else (type(cause), cause.args, cause.__cause__)
+    return (type(error), error.args, inner)
+
+
+# Each write of a value that a narrowing option refuses, with the text it would have written, the
+# reason, the index and the character there, where the index names one.
+_WRITES: list[tuple[Any, Callable[..., Any], object, str, str, int, str]] = [
+    (
+        HostNameFormat,
+        HostNameFormat.STANDARD.read,
+        "A.XN--BCHER-KVA",
+        "a.b\u00fccher",
+        "INTERNATIONALIZED_LABEL",
+        2,
+        "b",
+    ),
+    (
+        HostNameFormat,
+        HostNameFormat.STANDARD.read,
+        "\u00e9.a.xn--bcher-kva",
+        "\u00e9.a.b\u00fccher",
+        "INTERNATIONALIZED_LABEL",
+        0,
+        "\u00e9",
+    ),
+    (
+        HostPortFormat,
+        HostPortFormat.STANDARD.read,
+        "a.xn--bcher-kva:80",
+        "a.b\u00fccher:80",
+        "HOST",
+        2,
+        "b",
+    ),
+    (
+        HostPortFormat,
+        HostPortFormat.STANDARD.read,
+        "[::1]",
+        "[::1]",
+        "MISSING_PORT",
+        5,
+        "",
+    ),
+    (
+        HostPortFormat,
+        lambda text: HostPort(HostNameFormat.STANDARD.read(text)),
+        "ab.XN--BCHER-KVA",
+        "ab.b\u00fccher",
+        "HOST",
+        3,
+        "b",
+    ),
+    (
+        HostPortFormat,
+        lambda text: HostPort(HostNameFormat.STANDARD.read(text)),
+        "example",
+        "example",
+        "MISSING_PORT",
+        7,
+        "",
+    ),
+]
+
+
+@pytest.mark.parametrize(("kind", "make", "given", "written", "reason", "at", "there"), _WRITES)
+def test_a_write_of_a_value_is_refused_as_the_read_of_its_text(
+    kind: Any,
+    make: Callable[..., Any],
+    given: object,
+    written: str,
+    reason: str,
+    at: int,
+    there: str,
+) -> None:
+    options = {"refuse_idn": True} if reason != "MISSING_PORT" else {"refuse_no_port": True}
+    fmt = kind(**options)
+    value = make(given)
+    with pytest.raises(InternetSyntaxError) as read:
+        fmt.read(written)
+    with pytest.raises(InternetSyntaxError) as write:
+        fmt.write(value)
+    # The reason, the index, the message and the cause, with its own index, are the read's.
+    assert _parts(write.value) == _parts(read.value)
+    assert (write.value.reason, write.value.index) == (reason, at)
+    assert str(write.value) == str(read.value)
+    assert write.value.__context__ is None
+    if reason == "HOST":
+        cause = write.value.__cause__
+        assert type(cause) is library.HostSyntaxError
+        assert (cause.reason, cause.index) == ("INTERNATIONALIZED_LABEL", at)
+    else:
+        assert write.value.__cause__ is None
+    # A caller's write refusal is handed the text that would have been written and the index into
+    # it: the character there is the one refused, or none where the text ends.
+    handed = _Handed()
+    with pytest.raises(LookupError):
+        kind(**options, write_refusal=handed).write(value)
+    assert handed.handed == (written, reason, at)
+    assert written[at : at + 1] == there
+    # The write of that text as given is refused the same.
+    with pytest.raises(InternetSyntaxError) as given_str:
+        fmt.write_str(written)
+    assert _parts(given_str.value) == _parts(read.value)
+    # The format without the option writes the value.
+    assert kind.STANDARD.write(value) == written
 
 
 def test_every_constraint_is_covered() -> None:

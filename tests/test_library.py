@@ -2000,19 +2000,20 @@ def test_under_refuse_idn_the_cause_of_host_is_the_names_refusal_under_it() -> N
     with pytest.raises(library.HostPortSyntaxError) as octets:
         fmt.read("\u00e9a.\u00fc:1".encode(), 2)
     assert (octets.value.index, octets.value.__cause__.index) == (4, 4)  # type: ignore[union-attr]
-    # The write of the text as given has the same cause; a write of a value names no index.
+    # The write of the text as given has the same cause, and so has the write of a value, at the
+    # index of the text it would have written.
     with pytest.raises(library.HostPortSyntaxError) as given:
         fmt.write_str("a.xn--bcher-kva:1")
     assert (given.value.index, given.value.__cause__.index) == (2, 2)  # type: ignore[union-attr]
     assert given.value.__cause__.reason == "INTERNATIONALIZED_LABEL"  # type: ignore[union-attr]
     with pytest.raises(library.HostPortSyntaxError) as value:
         fmt.write(HOST_PORT.read("a.xn--bcher-kva:1"))
-    assert (value.value.reason, value.value.index) == ("HOST", None)
-    assert str(value.value) == "the host is refused"
-    unplaced = value.value.__cause__
-    assert type(unplaced) is library.HostSyntaxError
-    assert (unplaced.reason, unplaced.index) == ("INTERNATIONALIZED_LABEL", None)
-    assert str(unplaced) == "a label of the name is internationalized, which the format refuses"
+    assert (value.value.reason, value.value.index) == ("HOST", 2)
+    assert str(value.value) == "the host is refused, as index 2 shows"
+    written = value.value.__cause__
+    assert type(written) is library.HostSyntaxError
+    assert (written.reason, written.index) == ("INTERNATIONALIZED_LABEL", 2)
+    assert str(written) == "the label at index 2 is internationalized, which the format refuses"
     # The same text under no option is read, and under refuse_no_port alone its host stands.
     assert HOST_PORT.is_valid("b\u00fccher.example:80")
     with pytest.raises(library.HostPortSyntaxError) as no_port:
