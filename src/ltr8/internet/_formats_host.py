@@ -812,7 +812,7 @@ def _host_of(reason: object, host: object) -> HostReason | None:
             "the host's reason does not fit: one of the host's for HOST, NAME_TOO_LONG for "
             "HOST_TOO_LONG, and None for every other reason"
         )
-    return cast(HostReason | None, host)
+    return cast("HostReason | None", host)
 
 
 class _HostPortReadRefusal(LibraryReadRefusal):
