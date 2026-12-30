@@ -100,8 +100,8 @@ class HostNameFormat(Format):
         ) -> Exception:
             """
             The text to write as given is no host name, or the name is one that ``refuse_idn``
-            refuses. A write of a name is handed its U-labels and no index: they are the
-            library's writing of the value, and no text of the caller's.
+            refuses. A write of a name is handed its U-labels, the text it would have written,
+            and the index the read of them gives.
             """
             ...
 
@@ -206,11 +206,12 @@ class HostNameFormat(Format):
 
         Raises:
             Exception: what the format's ``write_refusal`` answers, by default a
-                ``HostSyntaxError`` of ``'INTERNATIONALIZED_LABEL'`` and no index, where
-                ``refuse_idn`` refuses the name, whatever spelling it was read from.
+                ``HostSyntaxError`` of ``'INTERNATIONALIZED_LABEL'`` at the label's start in the
+                U-labels, as their read gives, where ``refuse_idn`` refuses the name, whatever
+                spelling it was read from.
             TypeError: if ``name`` is no ``HostName``.
         """
-        return self._written(self._text_of(name), placed=False)
+        return self._written(self._text_of(name))
 
     def is_writable(self, name: HostName, /) -> bool:
         """Whether ``write`` writes the name. A wrong type raises."""
@@ -543,9 +544,8 @@ class HostPortFormat(Format):
         ) -> Exception:
             """
             The text to write as given is no host and port, or the host and port is one that
-            ``refuse_idn`` or ``refuse_no_port`` refuses. A write of a ``HostPort`` is handed its
-            text and no index: it is the library's writing of the value, and no text of the
-            caller's.
+            ``refuse_idn`` or ``refuse_no_port`` refuses. A write of a ``HostPort`` is handed the
+            text it would have written, and the index the read of that text gives.
             """
             ...
 
@@ -723,11 +723,12 @@ class HostPortFormat(Format):
         Raises:
             Exception: what the format's ``write_refusal`` answers where an option refuses the
                 value: its ``syntax``, of ``'HOST'`` under ``refuse_idn`` and then
-                ``'MISSING_PORT'`` under ``refuse_no_port``, each handed the text and no index,
-                and then its ``bound``, handed the text.
+                ``'MISSING_PORT'`` under ``refuse_no_port``, each handed the text it would have
+                written and the index the read of that text gives, and then its ``bound``, handed
+                the text.
             TypeError: if ``host_port`` is no ``HostPort``.
         """
-        return self._written(self._text_of(host_port), placed=False)
+        return self._written(self._text_of(host_port))
 
     def is_writable(self, host_port: HostPort, /) -> bool:
         """Whether ``write`` writes the host and port. A wrong type raises."""

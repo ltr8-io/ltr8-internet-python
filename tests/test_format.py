@@ -375,24 +375,24 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
             lambda f: f.write(IPv4Network("10.0.0.0/8")),
             ("bound", "10.0.0.0/8", "MAX_PREFIX", 8, 7),
         ),
-        # A value written is the library's text, and no place in it is named.
+        # A value written is refused as the read of the text it would have written, at its index.
         (
             HostNameFormat,
             {"refuse_idn": True},
             lambda f: f.write(HostNameFormat.STANDARD.read("a.xn--bcher-kva")),
-            ("syntax", "a.b\u00fccher", "INTERNATIONALIZED_LABEL", None),
+            ("syntax", "a.b\u00fccher", "INTERNATIONALIZED_LABEL", 2),
         ),
         (
             HostPortFormat,
             {"refuse_idn": True, "refuse_no_port": True},
             lambda f: f.write(HostPort(HostNameFormat.STANDARD.read("a.XN--BCHER-KVA"))),
-            ("syntax", "a.b\u00fccher", "HOST", None),
+            ("syntax", "a.b\u00fccher", "HOST", 2),
         ),
         (
             HostPortFormat,
             {"refuse_idn": True, "refuse_no_port": True},
             lambda f: f.write(HostPort(IPv6Address("::1"))),
-            ("syntax", "[::1]", "MISSING_PORT", None),
+            ("syntax", "[::1]", "MISSING_PORT", 5),
         ),
         (
             HostPortFormat,

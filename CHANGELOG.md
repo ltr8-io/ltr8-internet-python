@@ -103,10 +103,11 @@ What it must change:
   `HostParserError` is a `HostSyntaxError` alone. A host name format's `ReadRefusal` and
   `WriteRefusal` have `syntax` alone, and a host and port format's `syntax` and `bound`: neither
   asks a caller's refusal for `constraint`, and a refusal that has one is still taken.
-- A host name's and a host and port's `write` of a value refused under the new options hand the
-  write refusal no index, and the library's refusal has `index` `None` and a message that names no
-  place: the text written is the library's writing of the value, and no text of the caller's.
-  `write_str` of the caller's text is refused at the index its read gives.
+- A host name's and a host and port's `write` of a value refused under the new options are refused
+  as the read of the text the write would have made: the same reason, the same index into that
+  text, and the same message, and a host's refusal as the cause at its own index. The write
+  refusal is handed that text and that index. `write_str` of the caller's text is refused at the
+  index its read gives.
 - A format made without the four answers every text and every value as before.
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
 - `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option

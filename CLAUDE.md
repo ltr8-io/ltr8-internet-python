@@ -254,10 +254,10 @@ broken.
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
   `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
-  passed, always an `int` but for the four reasons that name no place, and `None` of a host
-  name's and a host and port's `write` of a value, whose text is the library's
-  (`test_hub_suite.py::test_the_suite_passes`; `test_messages.py`,
-  `::test_a_write_of_a_value_names_no_index_and_its_message_no_place`).
+  passed, always an `int` but for the four reasons that name no place. A write of a value refused
+  for a reason a read gives is refused as the read of the text it would have written, at that
+  read's index (`test_hub_suite.py::test_the_suite_passes`; `test_messages.py`,
+  `::test_a_write_of_a_value_is_refused_as_the_read_of_its_text`).
 - **The four options that narrow a read are syntax**: `refuse_idn`, `refuse_no_port`,
   `refuse_relative` and `refuse_fragment`, false where unset, each refused for a reason at an index
   in its place in the read, and none a constraint (the suite's `choice-host-name`,

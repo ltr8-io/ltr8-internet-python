@@ -343,8 +343,8 @@ class EuiSyntaxError(InternetSyntaxError[EuiReason]):
 class HostSyntaxError(InternetSyntaxError[HostReason], HostParserError):
     """
     Raised when a text is no host name or no host. ``index`` is ``None`` for ``'NAME_TOO_LONG'``,
-    and for ``'INTERNATIONALIZED_LABEL'`` of a host name's ``write`` and of the ``__cause__`` of a
-    host and port's ``write``, each of a value and of no text the caller gave.
+    which names no place. A ``write`` of a value is refused as the read of the text it would have
+    written, at the index that read gives.
     """
 
 
@@ -411,11 +411,11 @@ class UriTemplateSyntaxError(InternetSyntaxError[UriTemplateReason], UriTemplate
 
 class HostPortSyntaxError(InternetSyntaxError[HostPortReason], HostPortParserError):
     """
-    Raised when a text is no host and port. ``index`` is ``None`` for ``'HOST_TOO_LONG'``, and for
-    ``'HOST'`` and ``'MISSING_PORT'`` of a host and port's ``write``, which is of a value and of no
-    text the caller gave.
+    Raised when a text is no host and port. ``index`` is ``None`` for ``'HOST_TOO_LONG'``, which
+    names no place. A ``write`` of a value is refused as the read of the text it would have
+    written, at the index that read gives.
     Where the host is what was refused, ``__cause__`` is the ``HostSyntaxError`` of the host, which
-    holds nothing of the text either, and whose ``index`` is ``None`` where this one's is.
+    holds nothing of the text either, at the index this one has.
     """
 
 
@@ -629,32 +629,8 @@ _MESSAGES: Mapping[type, Mapping[str, str]] = MappingProxyType(
 )
 
 
-# The messages of the reasons that a write of a value gives with no index: the text it judges is
-# the library's own writing of the value, and no text of the caller's, so no place in it is named.
-_UNPLACED: Mapping[type, Mapping[str, str]] = MappingProxyType(
-    {
-        HostSyntaxError: _table(
-            {
-                "INTERNATIONALIZED_LABEL": "a label of the name is internationalized, which the "
-                "format refuses"
-            }
-        ),
-        HostPortSyntaxError: _table(
-            {
-                "HOST": "the host is refused",
-                "MISSING_PORT": "the host and port has no port, which the format refuses",
-            }
-        ),
-    }
-)
-
-
 def message_of(kind: type, reason: str, index: int | None) -> str:
     """The message of a refusal: its reason's sentence, with the index and nothing of the text."""
-    if index is None:
-        unplaced = _UNPLACED.get(kind, {}).get(reason)
-        if unplaced is not None:
-            return unplaced
     return _MESSAGES[kind][reason].format(index)
 
 

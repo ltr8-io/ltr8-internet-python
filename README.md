@@ -171,9 +171,10 @@ text, and the format, then why:
 | `length` | `constraint, count, bound`, the count of code points | a mailbox's, a reference's and a template's `MIN_LENGTH` and `MAX_LENGTH` |
 
 A `WriteRefusal` has the same methods, each handed the text written, then the format and why, and
-`length(fmt, constraint, count, bound)` is handed no text. A host name's and a host and port's
-`write` of a value hand `syntax` the text written and no index, `None`: the text is the library's
-writing of the value, and no text of the caller's. Its `unwritable(fmt, reason)`, of an
+`length(fmt, constraint, count, bound)` is handed no text. A write of a value refused for a reason a
+read gives is refused as the read of the text it would have written: `syntax` is handed that text
+and the index its read gives, as a host name's and a host and port's `write` under `refuse_idn`
+and `refuse_no_port` are. Its `unwritable(fmt, reason)`, of an
 `InternetTextReason`, is handed nothing of the value: an IPv6 address with a zone identifier
 (`SCOPED_ADDRESS`), an EUI of another width than the format's (`EUI_WIDTH`), and the parts of a
 network whose prefix length is past its family's width (`PREFIX_LENGTH`). `CODE_POINT` is no
