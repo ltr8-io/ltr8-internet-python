@@ -86,6 +86,15 @@ What it gains:
   `count`, the code points of the text read, or of the text a write would have written, for
   `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. Its `args` are below,
   under what a caller must change.
+- A constraint error's `bound` is the figure of the option that was broken, an `int`, wherever
+  that figure is a whole number, the caller's own or the default, and never the figure read from
+  the text (ltr8-io/ltr8-io-standards#118): a network's `MIN_PREFIX` and `MAX_PREFIX` answer the
+  format's `min_prefix` and `max_prefix`, a host and port's `MIN_PORT` and `MAX_PORT` its
+  `min_port` and `max_port`, and a template's `MAX_LEVEL` its `max_level`, where each answered
+  `None`, or had no `bound`. A length's `bound` is as it was, with its `count`. `WITHIN`,
+  `EXCLUDING`, `SCHEMES` and `ZERO_HOST_BITS`, of no such figure, answer `None`. The caller's
+  `bound` is handed what it was: the figure found and the bound. No message changes: none holds a
+  figure read from the text. Its `args` are below, under what a caller must change.
 
 What it must change:
 
@@ -150,8 +159,14 @@ What it must change:
 - Breaking: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   four `args`, `(message, constraint, bound, count)`, in place of 1.0.0's three, `(message,
   constraint, bound)`. Code that unpacks three, `message, constraint, bound = error.args`, unpacks
-  four, or reads `error.constraint`, `error.bound` and `error.count`. The other constraint errors'
-  `args` are 1.0.0's two.
+  four, or reads `error.constraint`, `error.bound` and `error.count`.
+- Breaking: `AddressConstraintError`, `NetworkConstraintError` and `HostPortConstraintError` gain
+  `bound`, and have three `args`, `(message, constraint, bound)`, in place of 1.0.0's two,
+  `(message, constraint)` (ltr8-io/ltr8-io-standards#118). Code that unpacks two, `message,
+  constraint = error.args`, unpacks three, or reads `error.constraint` and `error.bound`. A
+  `UriTemplateConstraintError` of `MAX_LEVEL` has the format's `max_level` as its `bound`, and
+  its third of `args`, where it had `None`: code that told a length by `error.bound is not None`
+  tells it by `error.constraint`.
 - A caller's object is told by its own type, and never by its `__class__`: one that claims a `str`,
   octets, an `int`, an `ipaddress` value or a value of the library's, and is none, is a
   `TypeError` from every read, write, option and function, and is unequal to every value and

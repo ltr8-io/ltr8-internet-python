@@ -345,6 +345,14 @@ broken.
   `scripts/measure.py` times the same octets.
 - **A length refusal carries the count beside the bound**, of the text read or written
   (`::test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound`).
+- **A constraint error's `bound` is the option's figure, never the one read**: a network's
+  `min_prefix` and `max_prefix`, a host and port's `min_port` and `max_port`, a template's
+  `max_level` and a length's bound, of a read, a write of a text and a write of a value, and
+  `None` for `WITHIN`, `EXCLUDING`, `SCHEMES` and `ZERO_HOST_BITS`; the caller's `bound` is handed
+  the figure found beside it
+  (`::test_a_constraint_refusal_carries_the_options_figure_as_its_bound_and_never_the_found`,
+  `test_messages.py::test_every_constraint_message_is_compared_whole`). The suite holds the
+  library's bound to the case's option where the bound is one.
 - **A caller's object is told by its own type**, by `real` or `issubclass(type(x), ...)`, and
   never by `isinstance`, which believes `__class__`; each `__eq__` tells the other by
   `type(other) is`

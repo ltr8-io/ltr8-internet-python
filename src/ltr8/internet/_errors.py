@@ -248,22 +248,42 @@ class InternetConstraintError(InternetError):
         return str(self.args[0])
 
 
-class _LengthBoundedConstraintError(InternetConstraintError):
+class _BoundedConstraintError(InternetConstraintError):
+    """
+    A constraint error that carries ``bound``, of every format that has constraints.
+
+    Attributes:
+        bound: The figure of the option that was broken, an ``int``, where that figure is a whole
+            number: the caller's own or the default. ``None`` for a constraint with no such
+            figure. It is the format's bound and nothing of the text: never the figure read.
+    """
+
+    bound: int | None
+
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint)
+        # The figure is an argument too, so that the error pickles and copies as any exception
+        # does.
+        self.args = (message, constraint, bound)
+        self.bound = bound
+
+
+class _LengthBoundedConstraintError(_BoundedConstraintError):
     """
     A constraint error of a format that holds a text to a length: it carries ``bound`` and
     ``count``.
 
     Attributes:
-        bound: The figure the text's length was held to, in code points, an ``int``, for
-            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
-            bound and nothing of the text.
+        bound: The figure of the option that was broken, an ``int``: for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'`` the length the text was held to, in code points, and for a
+            template's ``'MAX_LEVEL'`` its ``max_level``; ``None`` for a reference's
+            ``'SCHEMES'``, a set. It is the bound and nothing of the text.
         count: The text's length, in code points, an ``int``, for ``'MIN_LENGTH'`` and
             ``'MAX_LENGTH'``: of the text read, or of the text a write would have written. A
             maximal subpart of octets that are no UTF-8 counts one. ``None`` for every other
             constraint. It is a count and nothing of the text.
     """
 
-    bound: int | None
     count: int | None
 
     def __init__(
@@ -273,20 +293,25 @@ class _LengthBoundedConstraintError(InternetConstraintError):
         bound: int | None = None,
         count: int | None = None,
     ) -> None:
-        super().__init__(message, constraint)
-        # The figures are arguments too, so that the error pickles and copies as any exception
-        # does.
+        super().__init__(message, constraint, bound)
         self.args = (message, constraint, bound, count)
-        self.bound = bound
         self.count = count
 
 
-class AddressConstraintError(InternetConstraintError, AddressParserError):
-    """Raised when an address is one that a format's ``within`` or ``excluding`` refuses."""
+class AddressConstraintError(_BoundedConstraintError, AddressParserError):
+    """
+    Raised when an address is one that a format's ``within`` or ``excluding`` refuses. Each is a
+    set, of no figure, so ``bound`` is None.
+    """
 
 
-class NetworkConstraintError(InternetConstraintError, NetworkParserError):
-    """Raised when a network format reads a network that its rule or its options refuse."""
+class NetworkConstraintError(_BoundedConstraintError, NetworkParserError):
+    """
+    Raised when a network format reads a network that its rule or its options refuse. ``bound``
+    is the format's ``min_prefix`` for ``'MIN_PREFIX'`` and its ``max_prefix`` for
+    ``'MAX_PREFIX'``, never the prefix length read, and ``None`` for ``'ZERO_HOST_BITS'``,
+    ``'WITHIN'`` and ``'EXCLUDING'``.
+    """
 
 
 class IriConstraintError(_LengthBoundedConstraintError, IriParserError):
@@ -298,11 +323,18 @@ class MailboxConstraintError(_LengthBoundedConstraintError, MailboxParserError):
 
 
 class UriTemplateConstraintError(_LengthBoundedConstraintError, UriTemplateParserError):
-    """Raised when a template format refuses a text for its length or a template for its level."""
+    """
+    Raised when a template format refuses a text for its length or a template for its level.
+    ``bound`` of ``'MAX_LEVEL'`` is the format's ``max_level``, never the template's level.
+    """
 
 
-class HostPortConstraintError(InternetConstraintError, HostPortParserError):
-    """Raised when a host and port format refuses a host and port for an option."""
+class HostPortConstraintError(_BoundedConstraintError, HostPortParserError):
+    """
+    Raised when a host and port format refuses a host and port for an option. ``bound`` is the
+    format's ``min_port`` for ``'MIN_PORT'`` and its ``max_port`` for ``'MAX_PORT'``, never the
+    port read.
+    """
 
 
 class AddressSyntaxError(InternetSyntaxError[AddressReason], AddressParserError):
@@ -638,15 +670,17 @@ def constraint_of[E: InternetConstraintError](
     kind: type[E], name: Constraint, limit: int | None = None, count: int | None = None
 ) -> E:
     """
-    The refusal of a text or a value by an option or a rule, raised where it is made. A length's
-    message states the bound that was broken, the caller's own or the default, and a format that
-    holds a length carries it as ``bound``, and the text's length as ``count``.
+    The refusal of a text or a value by an option or a rule, raised where it is made. ``limit``
+    is the figure of the option that was broken, the caller's own or the default, and None where
+    the constraint has none. A length's message states it. A format that holds a figure to a
+    bound carries it as ``bound``, and a format that holds a length the text's length as
+    ``count``.
     """
     message = _CONSTRAINTS[name].format(limit)
     if issubclass(kind, _LengthBoundedConstraintError):
-        if name in ("MIN_LENGTH", "MAX_LENGTH"):
-            return kind(message, name, limit, count)
-        return kind(message, name)
+        return kind(message, name, limit, count)
+    if issubclass(kind, _BoundedConstraintError):
+        return kind(message, name, limit)
     return kind(message, name)
 
 

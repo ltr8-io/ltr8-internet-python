@@ -321,19 +321,35 @@ def test_every_constraint_message_is_compared_whole(name: str) -> None:
     error = _constraint(call)
     assert error.constraint == name
     assert str(error) == message
-    # A format that holds a text to a length carries the figure; the rest carry none.
+    # A length carries its figure and the count; a port, a prefix and a level the option's figure
+    # alone; a set and the host bits no figure. Only a format that holds a length has a count.
+    bound = BOUNDS[name]
     if name in ("MIN_LENGTH", "MAX_LENGTH"):
-        bound = int(message.split(" code points")[0].split()[-1])
         count = error.count  # type: ignore[attr-defined]
         assert error.args == (message, name, bound, count)
-        assert error.bound == bound  # type: ignore[attr-defined]
         assert count < bound if name == "MIN_LENGTH" else count > bound
-    elif hasattr(error, "bound"):
-        assert error.args == (message, name, None, None)
-        assert error.bound is None
-        assert error.count is None  # type: ignore[attr-defined]
+    elif hasattr(error, "count"):
+        assert error.args == (message, name, bound, None)
+        assert error.count is None
     else:
-        assert error.args == (message, name)
+        assert error.args == (message, name, bound)
+    assert error.bound == bound  # type: ignore[attr-defined]
+
+
+# The figure each refusal of CONSTRAINTS carries as its bound: the option's, never the text's.
+BOUNDS: dict[str, int | None] = {
+    "ZERO_HOST_BITS": None,
+    "MIN_PREFIX": 8,
+    "MAX_PREFIX": 8,
+    "WITHIN": None,
+    "EXCLUDING": None,
+    "MIN_LENGTH": 5,
+    "MAX_LENGTH": 2,
+    "SCHEMES": None,
+    "MAX_LEVEL": 1,
+    "MIN_PORT": 10,
+    "MAX_PORT": 10,
+}
 
 
 # The reasons of the four options that narrow a read, which no case of no option gives: each read
