@@ -2360,7 +2360,107 @@ def test_a_length_refusal_carries_the_count_of_code_points_beside_the_bound() ->
     assert (other.value.count, other.value.bound) == (None, None)
     with pytest.raises(library.UriTemplateConstraintError) as level:
         UriTemplateFormat(max_level=1).read("{+a}")
-    assert (level.value.count, level.value.bound) == (None, None)
+    assert (level.value.count, level.value.bound) == (None, 1)
+
+
+class _Handed(Exception):
+    """What a caller's refusal was handed after the format."""
+
+
+class _Recorder:
+    """A caller's refusal, of a read and of a write, that answers what each method is handed after
+    the format."""
+
+    def _handed(self, name: str, handed: tuple[Any, ...]) -> Exception:
+        at = next(i for i, x in enumerate(handed) if type(x).__name__.endswith("Format"))
+        return _Handed(name, *handed[at + 1 :])
+
+    def syntax(self, *handed: Any) -> Exception:
+        return self._handed("syntax", handed)
+
+    def constraint(self, *handed: Any) -> Exception:
+        return self._handed("constraint", handed)
+
+    def length(self, *handed: Any) -> Exception:
+        return self._handed("length", handed)
+
+    def bound(self, *handed: Any) -> Exception:
+        return self._handed("bound", handed)
+
+    def host_bits(self, *handed: Any) -> Exception:
+        return self._handed("host_bits", handed)
+
+    def unwritable(self, *handed: Any) -> Exception:
+        return self._handed("unwritable", handed)
+
+
+# Each constraint of each constraint error: its format's options, a text it refuses, the figure
+# found in the text where the hook is handed one, and the bound the error carries, of the options.
+BOUNDS: list[tuple[type, dict[str, Any], str, str, int | None, int | None]] = [
+    (HostPortFormat, {"min_port": 10}, "a:5", "MIN_PORT", 5, 10),
+    (HostPortFormat, {"max_port": 10}, "a:50", "MAX_PORT", 50, 10),
+    (HostPortFormat, {"min_port": 7, "max_port": 9}, "[::1]:65535", "MAX_PORT", 65535, 9),
+    (Ipv4NetworkFormat, {"min_prefix": 8}, "0.0.0.0/4", "MIN_PREFIX", 4, 8),
+    (Ipv4NetworkFormat, {"max_prefix": 8}, "10.0.0.0/9", "MAX_PREFIX", 9, 8),
+    (Ipv6NetworkFormat, {"min_prefix": 64}, "::/0", "MIN_PREFIX", 0, 64),
+    (Ipv6NetworkFormat, {"max_prefix": 8}, "::/9", "MAX_PREFIX", 9, 8),
+    (Ipv4NetworkFormat, {}, "10.0.0.1/8", "ZERO_HOST_BITS", None, None),
+    (Ipv6NetworkFormat, {}, "::1/64", "ZERO_HOST_BITS", None, None),
+    (Ipv4NetworkFormat, {"within": ["10.0.0.0/8"]}, "11.0.0.0/8", "WITHIN", None, None),
+    (Ipv6NetworkFormat, {"excluding": ["fe80::/10"]}, "fe80::/64", "EXCLUDING", None, None),
+    (Ipv4AddressFormat, {"within": ["10.0.0.0/8"]}, "11.0.0.1", "WITHIN", None, None),
+    (Ipv6AddressFormat, {"excluding": ["::/0"]}, "::1", "EXCLUDING", None, None),
+    (UriTemplateFormat, {"max_level": 1}, "{+a}", "MAX_LEVEL", 2, 1),
+    (UriTemplateFormat, {"max_level": 2}, "{.a}", "MAX_LEVEL", 3, 2),
+    (UriTemplateFormat, {"max_level": 3}, "{a*}", "MAX_LEVEL", 4, 3),
+    (IriFormat, {"schemes": ["b"]}, "a:b", "SCHEMES", None, None),
+    (IriFormat, {"max_length": 2}, "a:b", "MAX_LENGTH", None, 2),
+    (IriFormat, {}, "a:" + "b" * 8191, "MAX_LENGTH", None, 8192),
+    (MailboxFormat, {"allow_dot_atom_domain": True, "min_length": 5}, "a@b", "MIN_LENGTH", None, 5),
+    (UriTemplateFormat, {"max_length": 1}, "ab", "MAX_LENGTH", None, 1),
+]
+
+
+@pytest.mark.parametrize(("kind", "options", "text", "constraint", "found", "bound"), BOUNDS)
+def test_a_constraint_refusal_carries_the_options_figure_as_its_bound_and_never_the_found(
+    kind: type,
+    options: dict[str, Any],
+    text: str,
+    constraint: str,
+    found: int | None,
+    bound: int | None,
+) -> None:
+    fmt = kind(**options)
+    value = kind().read(text) if constraint not in ("MAX_LENGTH", "ZERO_HOST_BITS") else None
+    calls: list[Callable[[], object]] = [lambda: fmt.read(text), lambda: fmt.write_str(text)]
+    if value is not None:
+        calls.append(lambda: fmt.write(value))
+    for call in calls:
+        with pytest.raises(library.InternetConstraintError) as raised:
+            call()
+        error: Any = raised.value
+        assert error.constraint == constraint
+        assert error.bound == bound
+        assert type(error.bound) is type(bound)
+        assert error.args[1:3] == (constraint, bound)
+        assert pickle.loads(pickle.dumps(error)).bound == bound
+        if found is not None and found != bound:
+            assert str(found) not in str(error)
+            assert found not in error.args
+    # The caller's refusal is handed what it was: the figure found beside the bound.
+    caller = kind(**options, read_refusal=_Recorder(), write_refusal=_Recorder())
+    for call in (lambda: caller.read(text), lambda: caller.write_str(text)):
+        with pytest.raises(_Handed) as handed:
+            call()
+        if found is not None:
+            assert handed.value.args == ("bound", constraint, found, bound)
+        elif bound is not None:
+            assert handed.value.args[0:2] == ("length", constraint)
+            assert handed.value.args[3] == bound
+        elif constraint == "ZERO_HOST_BITS":
+            assert handed.value.args[0] == "host_bits"
+        else:
+            assert handed.value.args[0:2] == ("constraint", constraint)
 
 
 @pytest.mark.parametrize("character", WIDTHS)

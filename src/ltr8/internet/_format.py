@@ -484,7 +484,8 @@ class LibraryReadRefusal:
         bound: int,
         /,
     ) -> Exception:
-        return self._broken(constraint)
+        # The format's figure alone: the one found is of the text.
+        return self._broken(constraint, bound)
 
     def host_bits(
         self, text: object, pos: int, endpos: int, fmt: object, prefix_length: int, /
@@ -528,7 +529,7 @@ class LibraryWriteRefusal:
     def bound(
         self, text: Any, fmt: object, constraint: Any, found: int, bound: int, /
     ) -> Exception:
-        return self._read._broken(constraint)
+        return self._read._broken(constraint, bound)
 
     def host_bits(self, text: Any, fmt: object, prefix_length: int, /) -> Exception:
         return self._read._broken("ZERO_HOST_BITS")

@@ -248,6 +248,7 @@ removed, and each type is read and written by its format. Each removed name has 
 | `HostNameParser(allow_idn=False)`, `HostPortParser(allow_idn=False, allow_no_port=False)`, `IriParser(allow_relative=False, allow_fragment=False)`, and the same of `UriParser` | `HostNameFormat(refuse_idn=True)`, `HostPortFormat(refuse_idn=True, refuse_no_port=True)`, `IriFormat(refuse_relative=True, refuse_fragment=True)`; an option left unset, `None` or `False` admits what the standard admits, as the old ones did unset or `True` |
 | the constraints `ALLOW_IDN`, `ALLOW_NO_PORT`, `ALLOW_RELATIVE` and `ALLOW_FRAGMENT`, of a `HostNameConstraintError`, a `HostPortConstraintError` and an `IriConstraintError` | the syntax reasons `INTERNATIONALIZED_LABEL` of a `HostSyntaxError`, `HOST` of a `HostPortSyntaxError`, with the name's `INTERNATIONALIZED_LABEL` as its `__cause__`, `MISSING_PORT` of one, and `MISSING_SCHEME` and `FRAGMENT` of an `IriSyntaxError`, each at an index; `HostNameConstraintError` is gone, and a `HostParserError` is a `HostSyntaxError` alone |
 | `IriConstraintError`, `MailboxConstraintError`, `UriTemplateConstraintError`: `args` of three, `(message, constraint, bound)` | `args` of four, `(message, constraint, bound, count)`: code that unpacks three unpacks four, or reads `error.bound` and `error.count` |
+| `AddressConstraintError`, `NetworkConstraintError`, `HostPortConstraintError`: `args` of two, `(message, constraint)`, and no `bound` | `args` of three, `(message, constraint, bound)`: code that unpacks two unpacks three, or reads `error.constraint` and `error.bound` |
 | `encode_punycode` of a lone surrogate: a plain `ValueError`, `args` `('the text holds a lone surrogate',)` | an `InternetTextError`, `args` `('the text holds a lone surrogate', 'CODE_POINT')`: code that unpacks one reads `error.args[0]`, or `error.reason` |
 | `network_text` of a network whose prefix length is outside 0 to the family's width, which only a value set past its constructor holds: written, as `10.0.0.0/33` | a `ValueError` |
 | `eui48_text`, `eui64_text` of a `memoryview` of wider items, written in the host's byte order, or of no one run | a `TypeError` from `write` and `is_writable`, as from a read: code writes `bytes` of the octets meant |
@@ -269,6 +270,13 @@ a format refuses them; and `address_text`.
   `refuse_fragment`, which refuse with a `...SyntaxError` of a reason, at an index, in its place in
   the read. `try_read` answers `None` for either, and `is_valid` answers whether; neither raises,
   nor calls a refusal.
+- **A constraint error's `bound` is the figure of the option that was broken**, an `int`, the
+  caller's own or the default, and never the figure read from the text: a network's `min_prefix`
+  or `max_prefix`, a host and port's `min_port` or `max_port`, a template's `max_level`, and a
+  length's `min_length` or `max_length`, beside its `count`. It is `None` for a constraint with no
+  such figure: `WITHIN`, `EXCLUDING`, `SCHEMES` and `ZERO_HOST_BITS`. A caller's `bound` is handed
+  the figure found beside it, which the library's error holds nowhere. A host and port of `a:5`,
+  under `min_port=10`, is a `HostPortConstraintError` of `MIN_PORT` whose `bound` is 10.
 - **A boolean option is off when unset**, and off is the standard's reading: an `allow_` option
   admits what the standard refuses, and a `refuse_` option refuses what it admits. `None` is unset.
 - **A format is made of its options, by keyword, and does not change.** Two formats of the same
@@ -347,11 +355,11 @@ refused with an `InternetConstraintError` of `MIN_LENGTH` or `MAX_LENGTH`, whose
 length it was held to, an `int` of code points, whose `count` is the length of the text, of the
 text read or the text a write would have written, and whose message states the bound, as `the text
 is longer than max_length, 8192 code points`. It is told from a malformed text by its class. Only
-the constraint errors of a reference, a URI Template and a mailbox carry `bound` and `count`, and
-each is `None` for every constraint of theirs but a length, a template's level among them. The
-other formats have no length constraint, and their constraint errors have neither. A refusal holds
-nothing of the text. A host name's 253 octets and a local part's 64 are syntax, refused with a
-reason and no index, and carry no count.
+the constraint errors of a reference, a URI Template and a mailbox carry `count`, and it is `None`
+for every constraint of theirs but a length. The other formats have no length constraint, and
+their constraint errors carry `bound` alone. A refusal holds nothing of the text. A host name's
+253 octets and a local part's 64 are syntax, refused with a reason and no index, and carry no
+count.
 
 A limit is a refusal of its own, which no option moves. The one limit of this library is Punycode's
 `TOO_LONG`: a `PunycodeLimitError` has `limit`, `bound` (256) and `index`, which is `None` for a
