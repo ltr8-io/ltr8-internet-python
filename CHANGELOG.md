@@ -51,11 +51,6 @@ What it must change:
   `HostParserError` is a `HostSyntaxError` alone. A host name format's `ReadRefusal` and
   `WriteRefusal` have `syntax` alone, and a host and port format's `syntax` and `bound`: neither
   asks a caller's refusal for `constraint`, and a refusal that has one is still taken.
-- A host name's and a host and port's `write` of a value refused under the new options are refused
-  as the read of the text the write would have made: the same reason, the same index into that
-  text, and the same message, and a host's refusal as the cause at its own index. The write
-  refusal is handed that text and that index. `write_str` of the caller's text is refused at the
-  index its read gives.
 - A format made without the four answers every text and every value as before.
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
 - `violation(value)` becomes `is_writable(value)`, which answers whether in place of the option
@@ -148,27 +143,31 @@ What it gains:
   `write_int`, each answering a `str`, with an `is_writable` of each, true exactly where the write
   would write. A write answers a text that the format reads back, and writes no text the format's
   options refuse.
+- A host name's and a host and port's `write` of a value refused under the new options are refused
+  as the read of the text the write would have made: the same reason, the same index into that
+  text, and the same message, and a host's refusal as the cause at its own index. The write
+  refusal is handed that text and that index. `write_str` of the caller's text is refused at the
+  index its read gives.
 - Each format's `ReadRefusal` and `WriteRefusal`, the methods a refusal of the caller's has, which
   answer the exception a refused read or write raises. Each is handed the format and why, and a
   read's the very object the read was given and its range. Beside `syntax`, `constraint` and
   `length` are `bound`, of a network's prefix, a port and a template's level, handed the figure and
   its bound, `host_bits`, of a network's host bits, handed its prefix length, and a write's
   `unwritable`, handed the reason alone. A reference's `constraint` is handed the index past its
-  scheme. A host and port's `syntax`, of a read and of a write, is handed one more argument, last:
-  the host's reason, a `HostReason`, for `HOST` and for `HOST_TOO_LONG` (whose host's reason is
-  `NAME_TOO_LONG`), read under the format's own `refuse_idn`, and `None` for every other reason,
-  so that a caller's refusal learns why the host was refused without reading the text again.
-  `xn--zz:80` is `HOST` at 0, handed `NOT_AN_A_LABEL` where `refuse_idn` is unset and
-  `INTERNATIONALIZED_LABEL` where it is set. A caller's refusal whose `syntax` takes the six
-  arguments of a read, or the four of a write, and no more, is still taken when the format is
-  made, since a refusal is held only to the names of its methods, but raises Python's own
-  `TypeError` when a read or a write refuses and calls it with one more positional argument; a
-  type checker reports it against the protocol. The library's own `syntax` of a host and port
-  makes its cause of the host's reason it is handed, and raises a `ValueError` where that reason
-  does not fit the reason, or a `TypeError` where it is neither a `str` nor `None`.
-  `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's own. Each protocol
-  names the package as its module, as every public class does: its `repr`, a signature and a type
-  checker's message spell it `ltr8.internet.IriFormat.ReadRefusal`, and a pickle finds it there.
+  scheme. A host and port's `syntax`, of a read and of a write, is handed, last, the host's reason,
+  a `HostReason`, for `HOST` and for `HOST_TOO_LONG` (whose host's reason is `NAME_TOO_LONG`), read
+  under the format's own `refuse_idn`, and `None` for every other reason, so that a caller's refusal
+  learns why the host was refused without reading the text again. `xn--zz:80` is `HOST` at 0, handed
+  `NOT_AN_A_LABEL` where `refuse_idn` is unset and `INTERNATIONALIZED_LABEL` where it is set. A
+  caller's refusal whose `syntax` takes fewer arguments is still taken when the format is made,
+  since a refusal is held only to the names of its methods, but raises Python's own `TypeError` when
+  a read or a write refuses and calls it; a type checker reports it against the protocol. The
+  library's own `syntax` of a host and port makes its cause of the host's reason it is handed, and
+  raises a `ValueError` where that reason does not fit the reason, or a `TypeError` where it is
+  neither a `str` nor `None`. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's
+  own. Each protocol names the package as its module, as every public class does: its `repr`, a
+  signature and a type checker's message spell it `ltr8.internet.IriFormat.ReadRefusal`, and a
+  pickle finds it there.
 - `InternetTextError`, a `ValueError` and no `InternetError`, with a `reason` of its own,
   `InternetTextReason`: what a write raises by default for a value that no text of the form
   spells, an IPv6 address with a zone identifier (`'SCOPED_ADDRESS'`), an EUI of another width than
@@ -177,14 +176,13 @@ What it gains:
   (`'CODE_POINT'`), whose Punycode every read refuses, the hub's writer's reason of that name.
 - A read takes octets as well as a `str`: the UTF-8 of a text in `bytes`, a `bytearray` or a
   `memoryview` of bytes, read in place, its index counting octets, in every format but
-  `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_`
-  and `is_` forms. Each maximal subpart of a sequence that is no UTF-8 (the Unicode Standard,
-  section 3.9) is read as a character that no format admits, as a lone surrogate is, refused where
-  one would be, at its first octet, and counts one code point in a length. `read_str` of octets
-  answers the `str` they are. The type `Octets` names the three. A read of octets is linear in
-  them: the range is decoded once, and a refusal's index is found among the octets only where a
-  read refuses, never by a quiet read. The suite's 1,543 cases of `octets` are now run, and none is
-  skipped.
+  `UriTemplateFormat`, and in `parse_ipv4_network`, `parse_ipv6_network` and their `try_parse_` and
+  `is_` forms. Each maximal subpart of a sequence that is no UTF-8 (the Unicode Standard, section
+  3.9) is read as a character that no format admits, as a lone surrogate is, refused where one would
+  be, at its first octet, and counts one code point in a length. `read_str` of octets answers the
+  `str` they are. The type `Octets` names the three. A read of octets is linear in them: the range
+  is decoded once, and a refusal's index is found among the octets only where a read refuses, never
+  by a quiet read.
 - A length refusal carries the count of the text beside the bound, by the owner's rule for every
   library: `IriConstraintError`, `MailboxConstraintError` and `UriTemplateConstraintError` have
   `count`, the code points of the text read, or of the text a write would have written, for
